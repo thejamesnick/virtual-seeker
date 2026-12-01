@@ -62,6 +62,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -71,6 +76,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -115,6 +122,11 @@ enum class Flow(val title: String, val description: String, val icon: ImageVecto
     SEND("Send 0.001 SOL", "Sign and send a transfer, then wait for confirmation", Icons.Outlined.ArrowOutward, true),
     AIRDROP("Airdrop 1 SOL", "Free test SOL from the network", Icons.Outlined.WaterDrop, true),
 }
+
+/** Devnet's RPC faucet refuses apps ("faucet is closed"); its web faucet works. */
+const val FAUCET_URL = "https://faucet.solana.com"
+
+fun Flow.usesFaucetSite(network: Network) = this == Flow.AIRDROP && network == Network.DEVNET
 
 data class Proof(val label: String, val value: String, val data: Boolean = true)
 data class Result(val ok: Boolean, val headline: String, val proofs: List<Proof>, val time: String)
@@ -182,7 +194,10 @@ private class Actions(private val s: PlaygroundState, private val mwa: Mwa, priv
 
     suspend fun refreshBalance() {
         val pk = s.publicKey ?: return
-        s.balance = withContext(Dispatchers.IO) { runCatching { Rpc(s.network.rpcUrl).balanceLamports(Base58.encode(pk)) }.getOrNull() }
+        val network = s.network
+        val fresh = withContext(Dispatchers.IO) { runCatching { Rpc(network.rpcUrl).balanceLamports(Base58.encode(pk)) }.getOrNull() }
+        // Keep the last known balance through a failed request; drop it if the account or network changed meanwhile.
+        if (s.publicKey.contentEquals(pk) && s.network == network && fresh != null) s.balance = fresh
     }
 
     /** Runs one flow; returns whether it succeeded. */
@@ -288,7 +303,19 @@ private fun PlaygroundScreen(s: PlaygroundState, mwa: Mwa, copy: (String, String
     val scope = rememberCoroutineScope()
     val actions = remember { Actions(s, mwa, scope) }
     val snackbar = remember { SnackbarHostState() }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val uriHandler = LocalUriHandler.current
+    // Live balance: re-read it every few seconds while the screen is on and connected, so funds sent from
+    // outside (a faucet, another wallet) show up on their own. Stops when the app goes to the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(s.publicKey, s.network) {
+        if (s.publicKey == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                if (!s.busy) actions.refreshBalance()
+                delay(if (s.network == Network.LOCALNET) 3_000 else 6_000)
+            }
+        }
+    }
     val onCopy: (Proof) -> Unit = { proof ->
         copy(proof.label, proof.value)
         scope.launch { snackbar.showSnackbar("${proof.label} copied") }
@@ -341,6 +368,12 @@ private fun PlaygroundScreen(s: PlaygroundState, mwa: Mwa, copy: (String, String
                             FlowRow(flow, s, onRun = {
                                 if (flow.needsConnection && s.publicKey == null) {
                                     scope.launch { snackbar.showSnackbar("Connect your wallet first") }
+                                } else if (flow.usesFaucetSite(s.network)) {
+                                    // Devnet's RPC faucet is closed to apps: hand off to the web faucet with the address ready to paste.
+                                    val address = Base58.encode(s.publicKey!!)
+                                    copy("Address", address)
+                                    uriHandler.openUri(FAUCET_URL)
+                                    scope.launch { snackbar.showSnackbar("Address copied. Paste it on the faucet; the balance updates by itself.") }
                                 } else {
                                     actions.runOne(flow)
                                 }
@@ -459,6 +492,7 @@ private fun FlowRow(flow: Flow, s: PlaygroundState, onRun: () -> Unit, onCopy: (
                         running -> "Waiting for the wallet…"
                         result != null -> "${result.headline} · ${result.time}"
                         flow.needsConnection && s.publicKey == null -> "Connect your wallet first"
+                        flow.usesFaucetSite(s.network) -> "Opens faucet.solana.com with your address copied"
                         else -> flow.description
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -471,6 +505,7 @@ private fun FlowRow(flow: Flow, s: PlaygroundState, onRun: () -> Unit, onCopy: (
                     running -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                     result?.ok == true -> Icon(Icons.Outlined.CheckCircle, contentDescription = "Passed", tint = scheme.primary)
                     result?.ok == false -> Icon(Icons.Outlined.ErrorOutline, contentDescription = "Failed", tint = scheme.error)
+                    flow.usesFaucetSite(s.network) -> Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open faucet", tint = scheme.onSurfaceVariant)
                     else -> Icon(Icons.Outlined.PlayArrow, contentDescription = "Run", tint = scheme.onSurfaceVariant)
                 }
             }

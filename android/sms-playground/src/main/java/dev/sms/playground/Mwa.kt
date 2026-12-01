@@ -23,7 +23,8 @@ class Mwa(private val activity: Activity) {
     val identityUri: Uri = Uri.parse("https://github.com/thejamesnick/virtual-seeker")
     private val identityName = "Seeker Playground"
 
-    var authToken: String? = null
+    /** One auth token per network: the wallet ties each authorization to the chain it was given for. */
+    private val authTokens = mutableMapOf<Network, String>()
     var publicKey: ByteArray? = null
 
     class WalletException(message: String) : Exception(message)
@@ -46,11 +47,20 @@ class Mwa(private val activity: Activity) {
         }
         try {
             val client = scenario.start().get(30, TimeUnit.SECONDS)
+            fun authorize(token: String?) = client.authorize(identityUri, Uri.parse("favicon.ico"), identityName,
+                network.chain, token, null, null, signIn).get()
+            val saved = if (signIn == null) authTokens[network] else null
             val auth = unwrap {
-                client.authorize(identityUri, Uri.parse("favicon.ico"), identityName, network.chain,
-                    if (signIn == null) authToken else null, null, null, signIn).get()
+                try {
+                    authorize(saved)
+                } catch (e: ExecutionException) {
+                    // A saved token the wallet no longer accepts (expired, revoked): connect from scratch once.
+                    if (saved == null) throw e
+                    authTokens.remove(network)
+                    authorize(null)
+                }
             }
-            authToken = auth.authToken
+            authTokens[network] = auth.authToken
             publicKey = auth.accounts.firstOrNull()?.publicKey ?: auth.publicKey
             unwrap { block(client, auth) }
         } finally {
@@ -59,9 +69,9 @@ class Mwa(private val activity: Activity) {
     }
 
     suspend fun disconnect(network: Network) {
-        val token = authToken ?: return
-        runCatching { session(network) { client, _ -> client.deauthorize(token).get() } }
-        authToken = null
+        if (authTokens[network] == null) return
+        runCatching { session(network) { client, auth -> client.deauthorize(auth.authToken).get() } }
+        authTokens.remove(network)
         publicKey = null
     }
 
