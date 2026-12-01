@@ -39,9 +39,16 @@ sms stop
   run/               emulator.pid, surfpool.pid
   downloads/         command-line tools zip (fresh machines)
   android-sdk/       only if no SDK was found
-~/.android/avd/Seeker.avd   the virtual Seeker
+  avd/Seeker.avd     the virtual Seeker (private; see "Protection" below)
 ```
 The Seed Vault Simulator APK is looked up in: `--seed-vault-apk`, `$SMS_SEED_VAULT_APK`, `~/.sms/apks/SeedVaultSimulator.apk`, `./vendor/seed-vault-sdk/.../SeedVaultSimulator-debug.apk`.
+
+## Protection against deletion (2026-12-01)
+On 2026-12-01 the Seeker AVD had disappeared: `~/.android/avd` had been cleaned (the other AVDs were gone too, and a new `Dia_Reference_Pixel` had appeared). That folder is shared and managed by Android Studio and other emulator tools.
+- **Private folder:** `sms` now keeps its devices in `~/.sms/avd` and sets `ANDROID_AVD_HOME` for the emulator/avdmanager it runs, so other tools don't see or clean the Seeker. An existing Seeker in `~/.android/avd` is moved automatically. A user-set `ANDROID_AVD_HOME` is respected.
+- **Self-healing:** if the device is missing anyway, `sms start` rebuilds it (runs `sms setup`, ~2.5 min) instead of failing (only when the Google SDK license was already accepted).
+- Tested: the rebuilt Seeker moved to `~/.sms/avd`. `sms --avd HealTest start` on a device that didn't exist rebuilt it in 150 s, and doctor passed all checks.
+- Nothing can make files truly undeletable without stopping the emulator from writing to them, so self-healing is the safety net.
 
 ## Code layout
 ```

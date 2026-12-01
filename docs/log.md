@@ -40,3 +40,7 @@
 - **Colors refined** (user: "not there yet"): wallpaper redrawn with photo values corrected for the camera's color cast (slate-navy middle, gray-teal bottom). System colors now derived from the wallpaper (Material You) instead of a forced lavender (D23).
 - **Home screen like a real Seeker:** grid + dock arranged to match the real layout. New "dApps" (dApp Store spot) and "Wallet" icons/screens. Edge-to-edge and status-bar-icon fixes in the wallet screens (D24).
 - **Fixed stray black dot (top-left):** an emulator test overlay (left punch hole) re-enabled itself after a reboot. `sms setup` now deletes all `DisplayCutoutEmulation*` overlays; doctor checks they're gone.
+
+## 2026-12-01
+- Found the Seeker AVD deleted (shared `~/.android/avd` had been cleaned; Android Studio updated to JBR 25.0.4). Rebuilt with `sms setup` in 140 s.
+- **Protection:** devices now live in `~/.sms/avd` (auto-migrated) and `sms start` self-heals by rebuilding a missing device (tested: 150 s). (D25)

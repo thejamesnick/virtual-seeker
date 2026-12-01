@@ -135,6 +135,8 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<ExitCode> {
     let sms = SmsPaths::new()?;
     let avd = cli.avd.unwrap_or_else(profile::avd_name);
+    // Keep the virtual Seeker in ~/.sms/avd, away from tools that clean up ~/.android/avd.
+    sms_core::paths::use_private_avd_home(&sms, &avd)?;
 
     match cli.command {
         Cmd::Doctor { json } => doctor_cmd(&sms, &avd, json),
@@ -218,6 +220,15 @@ fn ask_license() -> Result<bool> {
 fn start_cmd(sms: &SmsPaths, avd: &str, headless: bool, localnet: bool, gpu: String, wipe: bool) -> Result<ExitCode> {
     let sdk = require_sdk(sms)?;
     let started = Instant::now();
+    // Self-healing: if the virtual Seeker was deleted, rebuild it instead of failing.
+    if !emulator::avd_exists(avd) {
+        if !sdk.licenses_accepted() {
+            bail!("virtual device '{avd}' not found. Run `sms setup` first.");
+        }
+        println!("! Virtual Seeker '{avd}' is missing; rebuilding it (sms setup, ~2 min)…");
+        let opts = SetupOptions { avd: avd.to_string(), accept_licenses: true, recreate_avd: false, seed_vault_apk: None, skip_seed_vault: false, skip_device: false };
+        setup::run(sms, &opts, &mut |msg| println!("  → {msg}"))?;
+    }
     let already = emulator::find_running(&sdk, avd).is_some();
     if !already {
         println!("→ Starting virtual Seeker '{avd}'{}", if headless { " (headless)" } else { "" });

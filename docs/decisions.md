@@ -100,3 +100,7 @@ Newest at the bottom. Each entry says what was decided, and why.
 ### D24 (2026-10-19): Home screen written into the launcher database
 - **Decided:** `sms setup` writes the Seeker arrangement into the Pixel launcher's `favorites` table. "dApps" (in the dApp Store spot) and "Wallet" entries with our own icons ship in the SMS Test Wallet APK.
 - **Why:** the user wants the home screen to look like a real Seeker. We can't ship the real dApp Store or Seed Vault Wallet, so our entries take their places and stay useful (dApps lists your installed apps).
+
+### D25 (2026-12-01): Private AVD folder + self-healing start
+- **Decided:** keep the virtual Seeker in `~/.sms/avd` (via `ANDROID_AVD_HOME`) and make `sms start` rebuild it when missing.
+- **Why:** the Seeker was wiped from the shared `~/.android/avd`. The user asked that nothing can delete it. A private folder avoids other tools' cleanups, and self-healing covers anything else (we can't make files undeletable while the emulator needs to write them).
