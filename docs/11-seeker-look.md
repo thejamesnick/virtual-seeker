@@ -106,6 +106,9 @@ Modeled on a real Seeker's home screen (hands-on photo). [home.rs](../crates/sms
 
 Differences left: the real Seeker shows a big clock widget at the top (ours: the Pixel date line), and its search bar sits *above* the dock (the Pixel launcher puts it below; no setting for that).
 
+### Update 2026-12-01: "Solana only" home screen
+The user chose to keep only the Solana apps on the home screen: **dApps** (row 1, column 3, the dApp Store spot), **Fake dApp** (row 3, column 3), **Wallet** (row 3, column 4), plus the same dock. All other apps stay in the app drawer. Fix: the launcher could reload the old layout before the database write landed, so `home.rs` now restarts it again after writing.
+
 ## Not done yet
 - Boot animation (needs a custom system image).
 - The real Seeker's default wallpaper (ours is Seeker-style, not a copy).

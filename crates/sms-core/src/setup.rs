@@ -226,7 +226,7 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
         log("  wallpaper skipped (needs the SMS Test Wallet app)");
     }
 
-    log("Arranging the home screen like a real Seeker (dApps, Wallet, dock)");
+    log("Arranging the home screen: Solana apps in the real Seeker spots + dock");
     let placed = home::apply_seeker_home(&adb)?;
     log(&format!("  {placed} icons placed"));
 

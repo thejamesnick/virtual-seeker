@@ -44,3 +44,4 @@
 ## 2026-12-01
 - Found the Seeker AVD deleted (shared `~/.android/avd` had been cleaned; Android Studio updated to JBR 25.0.4). Rebuilt with `sms setup` in 140 s.
 - **Protection:** devices now live in `~/.sms/avd` (auto-migrated) and `sms start` self-heals by rebuilding a missing device (tested: 150 s). (D25)
+- Home screen trimmed to **Solana only** (dApps, Fake dApp, Wallet + dock), per the user. Fixed the launcher keeping the old layout in memory (restart after the DB write).

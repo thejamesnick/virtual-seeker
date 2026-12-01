@@ -150,7 +150,7 @@ pub fn run(sms: &SmsPaths, avd: &str) -> Vec<Check> {
                 Check::warn("Display", "no cutout/corner overlay (status bar not aligned)", "Run `sms setup`")
             });
             checks.push(if home::has_seeker_home(&adb) {
-                Check::ok("Home screen", "Seeker layout (dApps, Wallet, dock)")
+                Check::ok("Home screen", "Seeker layout, Solana only (dApps, Fake dApp, Wallet, dock)")
             } else {
                 Check::warn("Home screen", "stock layout", "Run `sms setup`")
             });

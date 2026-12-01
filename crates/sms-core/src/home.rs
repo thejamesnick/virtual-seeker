@@ -15,21 +15,12 @@ const CONTAINER_DESKTOP: i32 = -100;
 const CONTAINER_HOTSEAT: i32 = -101;
 
 /// (container, cellX, cellY, title, component). Hotseat items use cellX as their slot.
+/// "Solana only" (user's choice, 2026-12-01): just the Solana apps on the home screen, in the real
+/// Seeker's spots (dApp Store spot = row 1 / column 3, Wallet = row 3 / column 4) plus the dock.
+/// Every other app stays in the app drawer.
 const LAYOUT: &[(i32, u32, u32, &str, &str)] = &[
-    // Row 1 — real: Bluesky | Camera | dApp Store | Instagram
-    (CONTAINER_DESKTOP, 0, 2, "Clock", "com.google.android.deskclock/com.android.deskclock.DeskClock"),
-    (CONTAINER_DESKTOP, 1, 2, "Camera", "com.android.camera2/com.android.camera.CameraLauncher"),
     (CONTAINER_DESKTOP, 2, 2, "dApps", "dev.sms.wallet/dev.sms.wallet.DappsActivity"),
-    (CONTAINER_DESKTOP, 3, 2, "Calendar", "com.google.android.calendar/com.android.calendar.AllInOneActivity"),
-    // Row 2 — real: Maps | Apple Music | Photos | Play Store
-    (CONTAINER_DESKTOP, 0, 3, "Maps", "com.google.android.apps.maps/com.google.android.maps.MapsActivity"),
-    (CONTAINER_DESKTOP, 1, 3, "YT Music", "com.google.android.apps.youtube.music/com.google.android.apps.youtube.music.activities.MusicActivity"),
-    (CONTAINER_DESKTOP, 2, 3, "Photos", "com.google.android.apps.photos/com.google.android.apps.photos.home.HomeActivity"),
-    (CONTAINER_DESKTOP, 3, 3, "Settings", "com.android.settings/com.android.settings.Settings"),
-    // Row 3 — real: Pocket Casts | TikTok | YouTube | Wallet
-    (CONTAINER_DESKTOP, 0, 4, "Fake dApp", "com.solana.mobilewalletadapter.fakedapp/com.solana.mobilewalletadapter.fakedapp.MainActivity"),
-    (CONTAINER_DESKTOP, 1, 4, "Contacts", "com.google.android.contacts/com.android.contacts.activities.PeopleActivity"),
-    (CONTAINER_DESKTOP, 2, 4, "YouTube", "com.google.android.youtube/com.google.android.youtube.app.honeycomb.Shell$HomeActivity"),
+    (CONTAINER_DESKTOP, 2, 4, "Fake dApp", "com.solana.mobilewalletadapter.fakedapp/com.solana.mobilewalletadapter.fakedapp.MainActivity"),
     (CONTAINER_DESKTOP, 3, 4, "Wallet", "dev.sms.wallet/dev.sms.wallet.MainActivity"),
     // Dock — same as a real Seeker
     (CONTAINER_HOTSEAT, 0, 0, "Phone", "com.google.android.dialer/com.google.android.dialer.extensions.GoogleDialtactsActivity"),
@@ -86,6 +77,10 @@ pub fn apply_seeker_home(adb: &Adb) -> Result<usize> {
     adb.shell(&format!("am force-stop {LAUNCHER}"))?;
     adb.shell(&format!("sqlite3 {LAUNCHER_DB} < /data/local/tmp/sms_home.sql && rm /data/local/tmp/sms_home.sql"))
         .context("writing the launcher layout")?;
+    // The launcher (as the home app) restarts right away and can load the old layout before the write
+    // lands, keeping it in memory. Stop it again *after* the write so it reloads the new one.
+    adb.shell(&format!("am force-stop {LAUNCHER}"))?;
+    adb.shell("input keyevent KEYCODE_WAKEUP")?;
     adb.shell("input keyevent KEYCODE_HOME")?;
     Ok(placed)
 }
