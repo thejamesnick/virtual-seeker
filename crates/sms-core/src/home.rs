@@ -15,12 +15,12 @@ const CONTAINER_DESKTOP: i32 = -100;
 const CONTAINER_HOTSEAT: i32 = -101;
 
 /// (container, cellX, cellY, title, component). Hotseat items use cellX as their slot.
-/// "Solana only" (user's choice, 2026-12-01): just the Solana apps on the home screen, in the real
+/// "Solana only" (user's choice, 2026-12-01; Playground replaced Fake dApp the same day): just the Solana apps on the home screen, in the real
 /// Seeker's spots (dApp Store spot = row 1 / column 3, Wallet = row 3 / column 4) plus the dock.
 /// Every other app stays in the app drawer.
 const LAYOUT: &[(i32, u32, u32, &str, &str)] = &[
     (CONTAINER_DESKTOP, 2, 2, "dApps", "dev.sms.wallet/dev.sms.wallet.DappsActivity"),
-    (CONTAINER_DESKTOP, 2, 4, "Fake dApp", "com.solana.mobilewalletadapter.fakedapp/com.solana.mobilewalletadapter.fakedapp.MainActivity"),
+    (CONTAINER_DESKTOP, 2, 4, "Playground", "dev.sms.playground/dev.sms.playground.PlaygroundActivity"),
     (CONTAINER_DESKTOP, 3, 4, "Wallet", "dev.sms.wallet/dev.sms.wallet.MainActivity"),
     // Dock — same as a real Seeker
     (CONTAINER_HOTSEAT, 0, 0, "Phone", "com.google.android.dialer/com.google.android.dialer.extensions.GoogleDialtactsActivity"),

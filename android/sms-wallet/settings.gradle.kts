@@ -16,3 +16,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "sms-wallet"
 include(":app")
+// Seeker Playground: our polished MWA test dApp (android/sms-playground)
+include(":playground")
+project(":playground").projectDir = file("../sms-playground")

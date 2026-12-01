@@ -30,7 +30,7 @@
         <activity
             android:name=".MainActivity"
             android:label="Wallet"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@style/Theme.Seeker"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -45,7 +45,7 @@
             android:icon="@mipmap/ic_dapps"
             android:roundIcon="@mipmap/ic_dapps"
             android:taskAffinity="dev.sms.wallet.dapps"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@style/Theme.Seeker"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -67,7 +67,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="dev.sms.wallet.mwa_host_task"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+            android:theme="@style/Theme.SmsWallet.Sheet">
             <intent-filter android:order="1">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

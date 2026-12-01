@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="seeker_ink">#03213A</color>
+    <!-- Window behind the Compose UI: Seeker dark, so there is no white flash on launch. -->
+    <style name="Theme.Seeker" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/seeker_ink</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <!-- Host for the approval sheet: see-through, edge to edge, so the sheet floats over the dApp that asked. -->
+    <style name="Theme.SmsWallet.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

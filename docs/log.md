@@ -45,3 +45,8 @@
 - Found the Seeker AVD deleted (shared `~/.android/avd` had been cleaned; Android Studio updated to JBR 25.0.4). Rebuilt with `sms setup` in 140 s.
 - **Protection:** devices now live in `~/.sms/avd` (auto-migrated) and `sms start` self-heals by rebuilding a missing device (tested: 150 s). (D25)
 - Home screen trimmed to **Solana only** (dApps, Fake dApp, Wallet + dock), per the user. Fixed the launcher keeping the old layout in memory (restart after the DB write).
+- **Seeker Playground** (new test dApp) built and added to `sms setup` + the home screen (Fake dApp spot). All four flows pass on Localnet: SIWS verified, message verified, send confirmed, airdrop received. "Run all" now signs in first. (D26)
+- **Wallet redone in Compose:** Wallet status screen, dApps list, and a bottom-sheet approval that floats over the asking app. Added Sign in with Solana. APKs shrunk with R8 (45 MB → 3–4 MB).
+- **Fixed:** "Signature invalid" in the Playground (Android's Ed25519 KeyFactory is Keystore-only → BouncyCastle); approval sheet's black status bar (own translucent theme).
+- **Look:** per the user, dropped the stock-Android look (lavender, tall app bars) for **Seeker dark**: wallpaper gradient backdrop, glass cards, mint accent, compact scrolling headers. Original dApps/Wallet logos restored after a reinstall wiped the home icons.
+- Note: the debug signing key changed since October, so updating an old wallet needs a one-time uninstall (then reconnect Seed Vault, PIN 1234).

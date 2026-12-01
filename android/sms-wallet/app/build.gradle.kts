@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -17,10 +18,17 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Shrink: drops the unused Material icons (otherwise ~45 MB)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Test wallet: signed with the debug key so `sms setup` can install it anywhere.
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     compileOptions {
@@ -30,6 +38,12 @@ android {
 }
 
 dependencies {
+    // Jetpack Compose + Material 3 (dynamic color from the Seeker wallpaper)
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.core:core-ktx:1.19.0")
     // Mobile Wallet Adapter, wallet side (talks to dapps)
     implementation("com.solanamobile:mobile-wallet-adapter-walletlib:2.2.0")
     // Seed Vault Wallet API (keys + signing live in Seed Vault)

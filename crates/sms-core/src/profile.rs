@@ -55,6 +55,9 @@ pub const FAKEWALLET_PACKAGE: &str = "com.solana.mobilewalletadapter.fakewallet"
 /// Our bridge test wallet (android/sms-wallet): MWA outside, Seed Vault inside (decision D10).
 pub const SMS_WALLET_PACKAGE: &str = "dev.sms.wallet";
 pub const SMS_WALLET_APK_NAME: &str = "SmsTestWallet.apk";
+/// Seeker Playground: our test dApp (android/sms-playground), built alongside the wallet.
+pub const PLAYGROUND_PACKAGE: &str = "dev.sms.playground";
+pub const PLAYGROUND_APK_NAME: &str = "SeekerPlayground.apk";
 
 /// Seed Vault Simulator (built from solana-mobile/seed-vault-sdk; no official prebuilt APK).
 pub const SEED_VAULT_PACKAGE: &str = "com.solanamobile.seedvaultimpl";

@@ -1,10 +1,15 @@
 package dev.sms.wallet
 
-import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.solana.mobilewalletadapter.common.ProtocolContract
 import com.solana.mobilewalletadapter.walletlib.association.AssociationUri
 import com.solana.mobilewalletadapter.walletlib.authorization.AuthIssuerConfig
@@ -16,6 +21,7 @@ import com.solana.mobilewalletadapter.walletlib.scenario.LocalScenario
 import com.solana.mobilewalletadapter.walletlib.scenario.ReauthorizeRequest
 import com.solana.mobilewalletadapter.walletlib.scenario.Scenario
 import com.solana.mobilewalletadapter.walletlib.scenario.SignAndSendTransactionsRequest
+import com.solana.mobilewalletadapter.walletlib.scenario.SignInResult
 import com.solana.mobilewalletadapter.walletlib.scenario.SignMessagesRequest
 import com.solana.mobilewalletadapter.walletlib.scenario.SignTransactionsRequest
 import com.solanamobile.seedvault.SigningRequest
@@ -31,7 +37,7 @@ import kotlinx.coroutines.launch
  * The bridge: Mobile Wallet Adapter requests from a dapp come in here, and every key operation
  * goes to Seed Vault (which shows its own approval + PIN), like the Seeker's built-in wallet.
  */
-class MwaActivity : Activity() {
+class MwaActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var scenario: Scenario? = null
 
@@ -43,11 +49,26 @@ class MwaActivity : Activity() {
         data class SignTx(val request: SignTransactionsRequest, val account: SeedVaultAccount) : Pending
         data class SignAndSend(val request: SignAndSendTransactionsRequest, val account: SeedVaultAccount) : Pending
         data class SignMsg(val request: SignMessagesRequest, val account: SeedVaultAccount) : Pending
+        data class SignIn(val request: AuthorizeRequest, val account: SeedVaultAccount, val message: ByteArray) : Pending
     }
 
+    /** The request on screen right now (policy "ask"). */
+    private var prompt by mutableStateOf<Prompt?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        setFinishOnTouchOutside(false)
+        setContent {
+            SeekerTheme(backdrop = false) {
+                prompt?.let { p ->
+                    ApprovalSheet(
+                        p,
+                        onApprove = { prompt = null; p.onApprove() },
+                        onDecline = { prompt = null; p.onDecline() },
+                    )
+                }
+            }
+        }
         if (!startSession(intent)) finish()
     }
 
@@ -71,7 +92,7 @@ class MwaActivity : Activity() {
             10, // max messages per request
             arrayOf<Any>(MobileWalletAdapterConfig.LEGACY_TRANSACTION_VERSION, 0),
             3_000L,
-            arrayOf(ProtocolContract.FEATURE_ID_SIGN_TRANSACTIONS),
+            arrayOf(ProtocolContract.FEATURE_ID_SIGN_TRANSACTIONS, ProtocolContract.FEATURE_ID_SIGN_IN_WITH_SOLANA),
         )
         scenario = association.createScenario(applicationContext, config, AuthIssuerConfig("sms-wallet"), Callbacks()).also {
             it.startAsync()
@@ -92,9 +113,34 @@ class MwaActivity : Activity() {
             return
         }
         val name = request.identityName ?: "Unknown app"
-        decide(
-            "Connect $name?",
-            "${request.identityUri ?: ""}\n\nAccount: ${account.address}\nNetwork: ${request.chain ?: request.cluster ?: "default"}",
+        request.signInPayload?.let { payload ->
+            // Sign In With Solana: connect + sign the standard sign-in message in Seed Vault, in one step.
+            if (payload.domain == null) payload.domain = request.identityUri?.host
+            val message = runCatching { payload.prepareMessage(account.publicKey) }.getOrElse {
+                Log.w(TAG, "Invalid sign-in payload", it)
+                request.completeWithDecline()
+                return
+            }
+            decide(Prompt(
+                Prompt.Kind.SIGN_IN, name, request.identityUri?.toString(), account.address, networkLabel(request.chain ?: request.cluster),
+                message = message,
+                onApprove = {
+                    val bytes = message.toByteArray()
+                    pending = Pending.SignIn(request, account, bytes)
+                    startActivityForResult(
+                        Wallet.signMessages(this, account.authToken, arrayListOf(SigningRequest(bytes, arrayListOf(account.derivationPath)))),
+                        REQ_SIGN_IN,
+                    )
+                },
+                onDecline = {
+                    Log.i(TAG, "Declined sign-in for $name")
+                    request.completeWithDecline()
+                },
+            ))
+            return
+        }
+        decide(Prompt(
+            Prompt.Kind.CONNECT, name, request.identityUri?.toString(), account.address, networkLabel(request.chain ?: request.cluster),
             onApprove = {
                 Log.i(TAG, "Authorized $name with ${account.address}")
                 request.completeWithAuthorize(
@@ -108,20 +154,25 @@ class MwaActivity : Activity() {
                 Log.i(TAG, "Declined authorize for $name")
                 request.completeWithDecline()
             },
-        )
+        ))
     }
 
     private fun onSignTransactions(request: SignTransactionsRequest) = withAccount(request::completeWithAuthorizationNotValid) { account ->
-        decide("Sign ${request.payloads.size} transaction(s)?", "Account: ${account.address}",
+        decide(Prompt(
+            Prompt.Kind.SIGN_TRANSACTION, request.identityName ?: "Unknown app", request.identityUri?.toString(), account.address,
+            networkLabel(request.chain ?: request.cluster),
+            details = listOf("Transactions" to request.payloads.size.toString()),
             onApprove = { startSeedVaultTxSigning(request.payloads, account, Pending.SignTx(request, account)) },
-            onDecline = { request.completeWithDecline() })
+            onDecline = { request.completeWithDecline() }))
     }
 
     private fun onSignAndSend(request: SignAndSendTransactionsRequest) = withAccount(request::completeWithAuthorizationNotValid) { account ->
-        decide("Sign and send ${request.payloads.size} transaction(s)?",
-            "Account: ${account.address}\nRPC: ${Rpc.urlForChain(request.chain ?: request.cluster)}",
+        decide(Prompt(
+            Prompt.Kind.SIGN_AND_SEND, request.identityName ?: "Unknown app", request.identityUri?.toString(), account.address,
+            networkLabel(request.chain ?: request.cluster),
+            details = listOf("Transactions" to request.payloads.size.toString(), "Sends to" to Rpc.urlForChain(request.chain ?: request.cluster)),
             onApprove = { startSeedVaultTxSigning(request.payloads, account, Pending.SignAndSend(request, account)) },
-            onDecline = { request.completeWithDecline() })
+            onDecline = { request.completeWithDecline() }))
     }
 
     private fun onSignMessages(request: SignMessagesRequest) = withAccount(request::completeWithAuthorizationNotValid) { account ->
@@ -129,13 +180,17 @@ class MwaActivity : Activity() {
             request.completeWithAuthorizationNotValid()
             return@withAccount
         }
-        decide("Sign ${request.payloads.size} message(s)?", "Account: ${account.address}",
+        decide(Prompt(
+            Prompt.Kind.SIGN_MESSAGE, request.identityName ?: "Unknown app", request.identityUri?.toString(), account.address,
+            networkLabel(request.chain ?: request.cluster),
+            details = if (request.payloads.size > 1) listOf("Messages" to request.payloads.size.toString()) else emptyList(),
+            message = request.payloads.first().readableText(),
             onApprove = {
                 val signing = ArrayList(request.payloads.map { SigningRequest(it, arrayListOf(account.derivationPath)) })
                 pending = Pending.SignMsg(request, account)
                 startActivityForResult(Wallet.signMessages(this, account.authToken, signing), REQ_SIGN_MESSAGES)
             },
-            onDecline = { request.completeWithDecline() })
+            onDecline = { request.completeWithDecline() }))
     }
 
     private inline fun withAccount(onMissing: () -> Unit, block: (SeedVaultAccount) -> Unit) {
@@ -208,6 +263,18 @@ class MwaActivity : Activity() {
                     else -> Unit
                 }
             }
+            REQ_SIGN_IN -> {
+                val p2 = p as Pending.SignIn
+                val signature = runCatching { Wallet.onSignMessagesResult(resultCode, data).first().signatures[0] }
+                    .getOrElse { e -> return seedVaultFailed(p, resultCode, e) }
+                Log.i(TAG, "Signed in ${p2.request.identityName} via Seed Vault (${p2.account.address})")
+                p2.request.completeWithAuthorize(
+                    arrayOf(AuthorizedAccount(p2.account.publicKey, p2.account.address, "base58", "SMS test account", null, null, null)),
+                    null,
+                    "sms-wallet".toByteArray(),
+                    SignInResult(p2.account.publicKey, p2.message, signature, "ed25519"),
+                )
+            }
             REQ_SIGN_MESSAGES -> {
                 val p2 = p as Pending.SignMsg
                 val signatures = runCatching { Wallet.onSignMessagesResult(resultCode, data).map { it.signatures[0] } }
@@ -227,6 +294,7 @@ class MwaActivity : Activity() {
             is Pending.SignAndSend -> p.request.completeWithDecline()
             is Pending.SignMsg -> p.request.completeWithDecline()
             is Pending.Connect -> p.request.completeWithDecline()
+            is Pending.SignIn -> p.request.completeWithDecline()
         }
     }
 
@@ -252,17 +320,25 @@ class MwaActivity : Activity() {
     // ---- approval -------------------------------------------------------------------------------
 
     /** Applies the policy, or shows an Approve / Decline dialog. */
-    private fun decide(title: String, message: String, onApprove: () -> Unit, onDecline: () -> Unit) {
+    /** "solana:localnet" -> "Localnet", unknown -> "Default network". */
+    private fun networkLabel(chain: String?): String = when (chain) {
+        null -> "Default network"
+        "solana:mainnet", "mainnet-beta" -> "Mainnet"
+        else -> chain.substringAfter(':').replaceFirstChar { it.uppercase() }
+    }
+
+    /** UTF-8 text if the payload is readable, else a size note (never show binary as text). */
+    private fun ByteArray.readableText(): String {
+        val text = runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(this)).toString() }.getOrNull()
+        return if (text != null && text.all { !it.isISOControl() || it == '\n' || it == '\t' }) text else "Binary data, $size bytes"
+    }
+
+    /** Applies the policy, or shows the approval sheet. */
+    private fun decide(p: Prompt) {
         when (Policy.get(this)) {
-            Policy.APPROVE -> onApprove()
-            Policy.REJECT -> onDecline()
-            Policy.ASK -> AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
-                .setCancelable(false)
-                .setPositiveButton("Approve") { _, _ -> onApprove() }
-                .setNegativeButton("Decline") { _, _ -> onDecline() }
-                .show()
+            Policy.APPROVE -> p.onApprove()
+            Policy.REJECT -> p.onDecline()
+            Policy.ASK -> prompt = p
         }
     }
 
@@ -295,5 +371,6 @@ class MwaActivity : Activity() {
         private const val REQ_AUTHORIZE_SEED = 10
         private const val REQ_SIGN_TRANSACTIONS = 11
         private const val REQ_SIGN_MESSAGES = 12
+        private const val REQ_SIGN_IN = 13
     }
 }

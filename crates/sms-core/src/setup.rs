@@ -49,7 +49,19 @@ pub fn find_sms_wallet_apk(sms: &SmsPaths) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Builds the SMS Test Wallet from `android/sms-wallet` (when run from the repo) and caches the APK.
+/// Where we look for the Seeker Playground APK.
+pub fn find_playground_apk(sms: &SmsPaths) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(p) = std::env::var_os("SMS_PLAYGROUND_APK") {
+        candidates.push(PathBuf::from(p));
+    }
+    candidates.push(sms.apks().join(profile::PLAYGROUND_APK_NAME));
+    candidates.push(PathBuf::from("android/sms-playground/build/outputs/apk/release/playground-release.apk"));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Builds the SMS Test Wallet and the Seeker Playground from `android/sms-wallet` (when run from the
+/// repo) and caches both APKs. Returns the wallet APK.
 fn build_sms_wallet_apk(sms: &SmsPaths, sdk: &AndroidSdk, java: &java::Java) -> Result<Option<PathBuf>> {
     let project = PathBuf::from("android/sms-wallet");
     if !project.join("gradlew").is_file() {
@@ -57,7 +69,7 @@ fn build_sms_wallet_apk(sms: &SmsPaths, sdk: &AndroidSdk, java: &java::Java) -> 
     }
     std::fs::write(project.join("local.properties"), format!("sdk.dir={}\n", sdk.root.display()))?;
     let status = Command::new(project.join("gradlew"))
-        .args(["--no-daemon", "-q", ":app:assembleRelease"])
+        .args(["--no-daemon", "-q", ":app:assembleRelease", ":playground:assembleRelease"])
         .current_dir(&project)
         .env("JAVA_HOME", &java.home)
         .env("ANDROID_HOME", &sdk.root)
@@ -70,6 +82,10 @@ fn build_sms_wallet_apk(sms: &SmsPaths, sdk: &AndroidSdk, java: &java::Java) -> 
     let built = project.join("app/build/outputs/apk/release/app-release.apk");
     let cached = sms.apks().join(profile::SMS_WALLET_APK_NAME);
     std::fs::copy(&built, &cached)?;
+    let playground = PathBuf::from("android/sms-playground/build/outputs/apk/release/playground-release.apk");
+    if playground.is_file() {
+        std::fs::copy(&playground, sms.apks().join(profile::PLAYGROUND_APK_NAME))?;
+    }
     Ok(Some(cached))
 }
 
@@ -151,6 +167,16 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
         }
     };
 
+    let playground_apk = match find_playground_apk(sms) {
+        Some(apk) => Some(apk),
+        None if sms_wallet_apk.is_some() => {
+            log("Building the Seeker Playground (android/sms-playground)");
+            build_sms_wallet_apk(sms, &sdk, &java)?;
+            find_playground_apk(sms)
+        }
+        None => None,
+    };
+
     if opts.skip_device {
         return Ok(());
     }
@@ -219,6 +245,14 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
                 adb.install(&wallet_apk)?;
             }
         }
+    }
+
+    match playground_apk {
+        Some(apk) => {
+            log("Installing the Seeker Playground (test dApp: sign-in, sign, send, airdrop)");
+            adb.install(&apk)?;
+        }
+        None => log("Seeker Playground not available (run setup from the repo to build it)"),
     }
 
     log("Applying the Seeker theme (light mode, Seeker wallpaper, colors from the wallpaper)");
