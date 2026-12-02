@@ -267,7 +267,7 @@ fn start_cmd(sms: &SmsPaths, avd: &str, headless: bool, localnet: bool, gpu: Str
 fn stop_cmd(sms: &SmsPaths, avd: &str, keep_localnet: bool) -> Result<ExitCode> {
     let sdk = require_sdk(sms)?;
     if emulator::find_running(&sdk, avd).is_some() {
-        println!("→ Stopping '{avd}' (saving its quick-boot snapshot can take up to a minute)");
+        println!("→ Stopping '{avd}'");
     }
     if emulator::stop(&sdk, sms, avd)? {
         println!("✓ Stopped virtual Seeker '{avd}'");

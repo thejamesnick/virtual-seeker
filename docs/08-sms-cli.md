@@ -80,7 +80,7 @@ Dependencies: `anyhow`, `serde_json`, `clap`. Downloads use the system `curl`/`u
 | `sms start --headless` | ready in 6 s |
 | `sms install fakedapp-release.apk` | ✓ |
 | `sms logs --clear` during an MWA authorize | showed `Encrypted session established` → `Authorized: … fakewallet account 0` → `session closed` |
-| `sms stop` | 5–70 s (the emulator saves its quick-boot RAM snapshot on shutdown; `stop` now says so and waits up to 3 min) |
+| `sms stop` | A few seconds. It writes everything to disk first. No quick-boot snapshot is saved (see the log, 2026-12-02) |
 
 ### Not tested yet
 - **A truly fresh machine**: command-line tools download, license prompt, package install. This Mac already had them. Needs a clean macOS user or VM.

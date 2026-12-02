@@ -61,7 +61,9 @@ pub fn start(sdk: &AndroidSdk, sms: &SmsPaths, opts: &StartOptions) -> Result<Ad
     let log = File::create(&log_path).with_context(|| format!("creating {}", log_path.display()))?;
     let mut cmd = Command::new(sdk.emulator());
     // -writable-system is required every launch: it loads the Seeker identity + privileged Seed Vault.
-    cmd.args(["-avd", &opts.avd, "-writable-system", "-gpu", &opts.gpu, "-no-boot-anim"]);
+    // -no-snapshot: after a crash, the quick-boot snapshot is older than the disk, and loading it rolls the
+    // whole phone back. A normal boot is slower but always uses the newest data.
+    cmd.args(["-avd", &opts.avd, "-writable-system", "-gpu", &opts.gpu, "-no-boot-anim", "-no-snapshot"]);
     if opts.headless {
         cmd.arg("-no-window");
     }
@@ -87,8 +89,9 @@ pub fn stop(sdk: &AndroidSdk, sms: &SmsPaths, avd: &str) -> Result<bool> {
     let Some(adb) = find_running(sdk, avd) else {
         return Ok(false);
     };
+    // No snapshot is saved, so make sure Android has written everything to disk first.
+    let _ = adb.run(&["shell", "sync"]);
     adb.run(&["emu", "kill"])?;
-    // Shutdown includes writing the quick-boot snapshot (RAM image), which can take a while.
     util::wait_for(Duration::from_secs(180), Duration::from_secs(1), || find_running(sdk, avd).is_none().then_some(()))
         .context("emulator did not stop within 3 minutes")?;
     let _ = std::fs::remove_file(sms.run().join("emulator.pid"));

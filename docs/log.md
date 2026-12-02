@@ -57,3 +57,8 @@
 ## 2026-12-02: New README photo
 - Replaced `docs/img-virtual-seeker.png` (used by the README and `docs/11-seeker-look.md`) with today's home screen: dApps folder, Playground, Wallet and the dock. The old one still showed the stock Google apps from before the Solana-only home screen.
 - Made the same way as before: `profiles/seeker/skin/make-preview.swift` puts an `adb` screenshot into the phone frame, scaled to 432 × 900.
+
+## 2026-12-02: A crash can no longer roll the phone back
+- The emulator crashed (segfault). The next `sms start` loaded the only quick-boot snapshot, from 1 December, and that replaced newer phone data.
+- `sms start` now passes `-no-snapshot`: every start is a normal boot from the newest data. Slower, but safe.
+- `sms stop` runs `sync` on the phone before closing it.
