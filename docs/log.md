@@ -53,3 +53,7 @@
 - **Fixed Devnet "wallet declined":** the Playground reused its Localnet auth token on Devnet; the wallet ties each token to its chain, so it refused. Tokens are now kept per network, and a refused or expired token falls back to a fresh connect once. Tested Localnet → Devnet connect.
 - **Live balance:** the Playground re-reads the balance every 3 s (Localnet) / 6 s (Devnet) while it's on screen and connected, so faucet airdrops and outside transfers show up on their own. Stops in the background; a failed read keeps the last value. Tested: 2 SOL sent from the host appeared within seconds.
 - **Devnet airdrop → web faucet:** on Devnet the Airdrop row now copies the address and opens faucet.solana.com (the RPC faucet refuses apps). Label and icon change on Devnet; Localnet keeps the in-app airdrop. Tested: address on the clipboard, Chrome opened (first-run screen on a fresh device).
+
+## 2026-12-02: New README photo
+- Replaced `docs/img-virtual-seeker.png` (used by the README and `docs/11-seeker-look.md`) with today's home screen: dApps folder, Playground, Wallet and the dock. The old one still showed the stock Google apps from before the Solana-only home screen.
+- Made the same way as before: `profiles/seeker/skin/make-preview.swift` puts an `adb` screenshot into the phone frame, scaled to 432 × 900.
