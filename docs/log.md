@@ -101,3 +101,9 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 - Rust job passed. Android job failed in setup, before our code ran: `setup-android` asks for the SDK package `tools`, which no longer exists. Set `packages: ''` in both workflows. The same Gradle command passes on macOS from a clean clone.
 - The e2e job was skipped, but its Surfpool link was a 404 (the file is `linux-x64`). Now pinned to v1.6.1 and checked by hash.
 - Not yet rerun on GitHub.
+
+### Second GitHub CI run (2026-12-03)
+- Rust and Android passed. The e2e job failed: `upload-artifact` kept the folder path, so the APKs were not where the job looked. They are now collected into one folder with their final names.
+- Also fixed before it could fail: `sms setup` always booted with `-gpu host`, and GitHub has no graphics card. `SMS_GPU` now sets the default GPU mode for setup.
+- The Maestro flow now answers PIN prompts in a loop instead of at four fixed moments. A failed e2e run saves its logs and a screenshot.
+- The e2e job has still not run past setup.

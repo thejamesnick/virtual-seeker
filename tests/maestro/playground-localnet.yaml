@@ -9,15 +9,15 @@ appId: dev.sms.playground
 - tapOn: "Localnet"
 - tapOn: "Run all"
 
-# Handle Seed Vault PIN prompts: optional first-time Connection request, Sign-in, Sign message, Sign & send.
-- waitForAnimationToEnd
-- runFlow: seedvault-pin.yaml
-- waitForAnimationToEnd
-- runFlow: seedvault-pin.yaml
-- waitForAnimationToEnd
-- runFlow: seedvault-pin.yaml
-- waitForAnimationToEnd
-- runFlow: seedvault-pin.yaml
+# Handle Seed Vault PIN prompts whenever they appear (connect, sign in, sign message, send).
+- repeat:
+    times: 20
+    while:
+      notVisible: "Transaction confirmed.*"
+    commands:
+      - runFlow: seedvault-pin.yaml
+      - waitForAnimationToEnd:
+          timeout: 3000
 
 # Verify every flow passed on screen
 - assertVisible:

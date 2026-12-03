@@ -16,7 +16,7 @@ pub struct StartOptions {
     pub avd: String,
     /// No emulator window (CI / desktop app streaming).
     pub headless: bool,
-    /// `host` (Mac/PC GPU, default) or `swiftshader_indirect` (software).
+    /// `host` (Mac/PC GPU, default; `SMS_GPU` changes the default `sms setup` uses) or `swiftshader_indirect` (software).
     pub gpu: String,
     /// Factory-reset user data on this boot.
     pub wipe: bool,
@@ -26,7 +26,7 @@ pub struct StartOptions {
 
 impl Default for StartOptions {
     fn default() -> Self {
-        Self { avd: profile::avd_name(), headless: false, gpu: "host".into(), wipe: false, cold: false }
+        Self { avd: profile::avd_name(), headless: false, gpu: std::env::var("SMS_GPU").unwrap_or_else(|_| "host".into()), wipe: false, cold: false }
     }
 }
 
