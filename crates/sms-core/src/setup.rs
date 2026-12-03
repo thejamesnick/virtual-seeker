@@ -1,17 +1,13 @@
 //! `sms setup`: installs everything and builds the virtual Seeker. Safe to run again (each step
 //! is skipped when already done).
 
-use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
 use crate::emulator::{self, StartOptions};
-use crate::{home, identity, java, profile, sdk, seedvault, theme, util, AndroidSdk, SmsPaths};
-
-pub const REPOSITORY_XML: &str = "https://dl.google.com/android/repository/repository2-3.xml";
-pub const REPOSITORY_BASE: &str = "https://dl.google.com/android/repository/";
+use crate::{home, identity, java, paths, profile, sdk_repo, seedvault, theme, util, AndroidSdk, SmsPaths};
 
 #[derive(Debug, Clone)]
 pub struct SetupOptions {
@@ -89,44 +85,56 @@ fn build_sms_wallet_apk(sms: &SmsPaths, sdk: &AndroidSdk, java: &java::Java) -> 
     Ok(Some(cached))
 }
 
+fn require_java() -> Result<java::Java> {
+    java::find().context("Java (JDK 17+) is needed only to build APKs from source; install a JDK or pass a prebuilt APK")
+}
+
+/// The release build puts the hash of every APK into the `sms` program itself ("name=hash,name=hash").
+const APK_HASHES: Option<&str> = option_env!("SMS_APK_SHA256");
+
+fn apk_hash<'a>(hashes: Option<&'a str>, apk_name: &str) -> Option<&'a str> {
+    hashes?.split(',').find_map(|e| e.split_once('=').filter(|(n, _)| *n == apk_name).map(|(_, h)| h)).filter(|h| h.len() == 64)
+}
+
+/// `None` = nothing to download (a build without hashes, or the network failed). A wrong file is an error.
+fn try_download_release_apk(sms: &SmsPaths, apk_name: &str) -> Result<Option<PathBuf>> {
+    let Some(hash) = apk_hash(APK_HASHES, apk_name) else { return Ok(None) };
+    let base = std::env::var("SMS_RELEASE_URL").unwrap_or_else(|_| profile::RELEASES_BASE_URL.to_string());
+    download_checked(&format!("{}/{apk_name}", base.trim_end_matches('/')), &sms.apks().join(apk_name), hash)
+}
+
+fn download_checked(url: &str, dest: &std::path::Path, hash: &str) -> Result<Option<PathBuf>> {
+    // Only a checked file ever gets the real name.
+    let tmp = dest.with_extension("unchecked");
+    if util::download(url, &tmp).is_err() {
+        return Ok(None);
+    }
+    util::verify(&tmp, 256, hash)?;
+    std::fs::rename(&tmp, dest)?;
+    Ok(Some(dest.to_path_buf()))
+}
+
 pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Result<()> {
     sms.ensure()?;
-
-    log("Checking Java (needed by Google's sdkmanager/avdmanager)");
-    let java = java::find().context("Java not found. Install a JDK 17+ (e.g. Temurin) or Android Studio, then run `sms setup` again")?;
 
     let sdk = AndroidSdk::find_or_default(sms);
     std::fs::create_dir_all(&sdk.root)?;
     log(&format!("Android SDK: {}", sdk.root.display()));
-
-    if !util::is_executable(&sdk.sdkmanager()) {
-        log("Installing Android SDK command-line tools");
-        install_cmdline_tools(&sdk, sms)?;
-    }
 
     if !sdk.licenses_accepted() {
         if !opts.accept_licenses {
             bail!("Google's Android SDK license must be accepted first");
         }
         log("Recording Android SDK license acceptance");
-        accept_licenses(&sdk, &java)?;
+        sdk_repo::write_licenses(&sdk)?;
     }
 
     let missing: Vec<String> = profile::required_packages().into_iter().filter(|p| !sdk.has_package(p)).collect();
     if missing.is_empty() {
         log("Android packages already installed");
     } else {
-        log(&format!("Installing {} (the system image is ~2 GB)", missing.join(", ")));
-        let status = sdk
-            .java_tool(&sdk.sdkmanager(), &java)
-            .arg("--install")
-            .args(&missing)
-            .stdin(Stdio::null())
-            .status()
-            .context("running sdkmanager")?;
-        if !status.success() {
-            bail!("sdkmanager --install failed");
-        }
+        log(&format!("Installing {} (no Java required; the system image is ~2 GB)", missing.join(", ")));
+        sdk_repo::install_missing(&sdk, sms, &missing, log)?;
     }
 
     if opts.recreate_avd || !emulator::avd_exists(&opts.avd) {
@@ -134,7 +142,7 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
         if emulator::find_running(&sdk, &opts.avd).is_some() {
             bail!("'{}' is running; stop it with `sms stop` before recreating it", opts.avd);
         }
-        create_avd(&sdk, &java, &opts.avd)?;
+        sdk_repo::create_avd_direct(&paths::avd_home()?, &opts.avd)?;
     }
     log("Applying the Seeker hardware profile (1200x2670, density 480, host GPU)");
     emulator::apply_hardware_profile(&opts.avd)?;
@@ -147,8 +155,14 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
         Some(match opts.seed_vault_apk.clone().or_else(|| find_seed_vault_apk(sms)) {
             Some(apk) => cache_seed_vault_apk(sms, &apk)?,
             None => {
-                log("Building the Seed Vault Simulator from solana-mobile/seed-vault-sdk (first time: ~5 min, downloads ~1 GB)");
-                build_seed_vault_apk(sms, &sdk, &java)?
+                log("Checking for prebuilt Seed Vault Simulator APK");
+                if let Some(apk) = try_download_release_apk(sms, profile::SEED_VAULT_APK_NAME)? {
+                    apk
+                } else {
+                    log("Building the Seed Vault Simulator from solana-mobile/seed-vault-sdk (first time: ~5 min, downloads ~1 GB)");
+                    let java = require_java()?;
+                    build_seed_vault_apk(sms, &sdk, &java)?
+                }
             }
         })
     };
@@ -162,19 +176,34 @@ pub fn run(sms: &SmsPaths, opts: &SetupOptions, log: &mut dyn FnMut(&str)) -> Re
             Some(cached)
         }
         None => {
-            log("Building the SMS Test Wallet (android/sms-wallet)");
-            build_sms_wallet_apk(sms, &sdk, &java)?
+            if let Some(apk) = try_download_release_apk(sms, profile::SMS_WALLET_APK_NAME)? {
+                log("Downloaded prebuilt SMS Test Wallet APK");
+                Some(apk)
+            } else if PathBuf::from("android/sms-wallet/gradlew").is_file() {
+                log("Building the SMS Test Wallet (android/sms-wallet)");
+                let java = require_java()?;
+                build_sms_wallet_apk(sms, &sdk, &java)?
+            } else {
+                None
+            }
         }
     };
 
     let playground_apk = match find_playground_apk(sms) {
         Some(apk) => Some(apk),
-        None if sms_wallet_apk.is_some() => {
-            log("Building the Seeker Playground (android/sms-playground)");
-            build_sms_wallet_apk(sms, &sdk, &java)?;
-            find_playground_apk(sms)
+        None => {
+            if let Some(apk) = try_download_release_apk(sms, profile::PLAYGROUND_APK_NAME)? {
+                log("Downloaded prebuilt Seeker Playground APK");
+                Some(apk)
+            } else if PathBuf::from("android/sms-wallet/gradlew").is_file() {
+                log("Building the Seeker Playground (android/sms-playground)");
+                let java = require_java()?;
+                build_sms_wallet_apk(sms, &sdk, &java)?;
+                find_playground_apk(sms)
+            } else {
+                None
+            }
         }
-        None => None,
     };
 
     if opts.skip_device {
@@ -311,92 +340,32 @@ fn build_seed_vault_apk(sms: &SmsPaths, sdk: &AndroidSdk, java: &java::Java) -> 
     cache_seed_vault_apk(sms, &built)
 }
 
-/// Downloads Google's latest command-line tools for this OS into `<sdk>/cmdline-tools/latest`.
-fn install_cmdline_tools(sdk: &AndroidSdk, sms: &SmsPaths) -> Result<()> {
-    let xml = util::run_text(Command::new("curl").args(["-fsSL", REPOSITORY_XML])).context("fetching Android repository index")?;
-    let prefix = format!("commandlinetools-{}-", sdk::cmdline_tools_os());
-    let build = latest_build(&xml, &prefix).context("no command-line tools found in the Android repository index")?;
-    let file = format!("{prefix}{build}_latest.zip");
-
-    let work = sms.home.join("downloads");
-    let zip = work.join(&file);
-    if !zip.is_file() {
-        util::download(&format!("{REPOSITORY_BASE}{file}"), &zip)?;
-    }
-    let unpack = work.join("cmdline-tools-unpack");
-    let _ = std::fs::remove_dir_all(&unpack);
-    std::fs::create_dir_all(&unpack)?;
-    util::run(Command::new("unzip").arg("-q").arg(&zip).arg("-d").arg(&unpack))?;
-
-    let dest = sdk.root.join("cmdline-tools/latest");
-    let _ = std::fs::remove_dir_all(&dest);
-    std::fs::create_dir_all(dest.parent().unwrap())?;
-    std::fs::rename(unpack.join("cmdline-tools"), &dest)?;
-    let _ = std::fs::remove_dir_all(&unpack);
-    Ok(())
-}
-
-/// Highest build number in names like `commandlinetools-mac-15641748_latest.zip`.
-fn latest_build(xml: &str, prefix: &str) -> Option<u64> {
-    xml.match_indices(prefix)
-        .filter_map(|(i, _)| {
-            let rest = &xml[i + prefix.len()..];
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            rest[digits.len()..].starts_with("_latest.zip").then(|| digits.parse().ok()).flatten()
-        })
-        .max()
-}
-
-/// Feeds "y" to `sdkmanager --licenses`. Only called after the user agreed.
-fn accept_licenses(sdk: &AndroidSdk, java: &java::Java) -> Result<()> {
-    let mut child = sdk
-        .java_tool(&sdk.sdkmanager(), java)
-        .arg("--licenses")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("running sdkmanager --licenses")?;
-    if let Some(stdin) = child.stdin.as_mut() {
-        let _ = stdin.write_all("y\n".repeat(30).as_bytes());
-    }
-    child.wait()?;
-    if !sdk.licenses_accepted() {
-        bail!("license acceptance was not recorded");
-    }
-    Ok(())
-}
-
-fn create_avd(sdk: &AndroidSdk, java: &java::Java, avd: &str) -> Result<()> {
-    let mut child = sdk
-        .java_tool(&sdk.avdmanager(), java)
-        .args(["create", "avd", "-n", avd, "-k", &profile::system_image(), "--force"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("running avdmanager")?;
-    // "Do you wish to create a custom hardware profile? [no]"
-    if let Some(stdin) = child.stdin.as_mut() {
-        let _ = stdin.write_all(b"no\n");
-    }
-    let out = child.wait_with_output()?;
-    if !out.status.success() || !emulator::avd_exists(avd) {
-        bail!("avdmanager create avd failed: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn picks_highest_cmdline_tools_build() {
-        let xml = "<url>commandlinetools-mac-9123335_latest.zip</url>
-                   <url>commandlinetools-mac-15641748_latest.zip</url>
-                   <url>commandlinetools-linux-99999999_latest.zip</url>
-                   <url>commandlinetools-mac-123.zip</url>";
-        assert_eq!(latest_build(xml, "commandlinetools-mac-"), Some(15641748));
+    fn finds_the_hash_for_one_apk() {
+        let h = "a".repeat(64);
+        let all = format!("A.apk={h},B.apk=short");
+        assert_eq!(apk_hash(Some(&all), "A.apk"), Some(h.as_str()));
+        assert_eq!(apk_hash(Some(&all), "B.apk"), None);
+        assert_eq!(apk_hash(Some(&all), "C.apk"), None);
+        assert_eq!(apk_hash(None, "A.apk"), None);
+    }
+
+    #[test]
+    fn a_swapped_download_never_gets_the_real_name() {
+        let dir = std::env::temp_dir().join(format!("sms-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("src"), "abc").unwrap();
+        let url = format!("file://{}", dir.join("src").display());
+        let dest = dir.join("A.apk");
+        assert!(download_checked(&url, &dest, &"0".repeat(64)).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let ok = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(download_checked(&url, &dest, ok).unwrap(), Some(dest.clone()));
+        assert_eq!(download_checked("file:///nope", &dest, ok).unwrap(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

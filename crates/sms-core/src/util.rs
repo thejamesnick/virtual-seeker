@@ -89,6 +89,46 @@ pub fn download(url: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Hash of a file as lowercase hex. `bits` is 1 (SHA-1) or 256 (SHA-256). Fails if it can't be worked out.
+pub fn sha(file: &Path, bits: u32) -> Result<String> {
+    let out = if which("shasum").is_some() {
+        run_text(Command::new("shasum").args(["-a", &bits.to_string()]).arg(file))?
+    } else {
+        run_text(Command::new(format!("sha{bits}sum")).arg(file))?
+    };
+    let hex = out.split_whitespace().next().unwrap_or_default().to_lowercase();
+    if hex.is_empty() {
+        bail!("could not check {}", file.display());
+    }
+    Ok(hex)
+}
+
+/// Errors (and deletes the file) unless it is exactly the expected one.
+pub fn verify(file: &Path, bits: u32, expected: &str) -> Result<()> {
+    let actual = sha(file, bits)?;
+    if actual != expected.to_lowercase() {
+        let _ = std::fs::remove_file(file);
+        bail!("{} is not the expected file (wanted SHA-{bits} {expected}, got {actual}). It was deleted", file.display());
+    }
+    Ok(())
+}
+
 pub fn tcp_port_open(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_keeps_the_right_file_and_deletes_a_wrong_one() {
+        let f = std::env::temp_dir().join(format!("sms-verify-{}", std::process::id()));
+        std::fs::write(&f, "abc").unwrap();
+        verify(&f, 256, "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD").unwrap();
+        verify(&f, 1, "a9993e364706816aba3e25717850c26c9cd0d89d").unwrap();
+        assert!(f.is_file());
+        assert!(verify(&f, 256, "00").is_err());
+        assert!(!f.exists());
+    }
 }

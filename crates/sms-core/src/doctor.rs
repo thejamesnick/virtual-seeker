@@ -50,10 +50,10 @@ pub fn run(sms: &SmsPaths, avd: &str) -> Vec<Check> {
 
     checks.push(Check::ok("Host", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)));
 
-    // Java is only needed by sdkmanager/avdmanager during `sms setup`.
+    // Java is optional: only needed if building APKs from source instead of downloading prebuilts.
     checks.push(match java::find() {
         Some(j) => Check::ok("Java", format!("{} ({})", j.version, j.home.display())),
-        None => Check::warn("Java", "not found (only needed by `sms setup`)", "Install a JDK 17+ (e.g. Temurin) or Android Studio"),
+        None => Check::ok("Java", "not installed (optional; only needed to build APKs from source)"),
     });
 
     let Some(sdk) = sdk else {
@@ -73,7 +73,7 @@ pub fn run(sms: &SmsPaths, avd: &str) -> Vec<Check> {
     checks.push(if util::is_executable(&sdk.sdkmanager()) {
         Check::ok("SDK command-line tools", sdk.sdkmanager().display().to_string())
     } else {
-        Check::warn("SDK command-line tools", "missing (needed by `sms setup`)", "Run `sms setup`")
+        Check::ok("SDK command-line tools", "not needed (sms downloads SDK packages directly)")
     });
 
     if util::is_executable(&sdk.emulator()) {
@@ -193,5 +193,21 @@ fn disk_check(sms: &SmsPaths) -> Check {
         Some(gb) if gb >= 10 => Check::ok("Disk space", format!("{gb} GB free")),
         Some(gb) => Check::warn("Disk space", format!("{gb} GB free"), "Free up at least 10 GB (the Android image is ~2 GB, the device ~6 GB)"),
         None => Check::warn("Disk space", "unknown", "Check free space manually"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_serializes_status_and_fix() {
+        let ok = Check::ok("adb", "1.0.41").to_json();
+        assert_eq!(ok["status"], "ok");
+        assert!(ok["fix"].is_null());
+
+        let fail = Check::fail("Android SDK", "not found", "Run `sms setup`").to_json();
+        assert_eq!(fail["status"], "fail");
+        assert_eq!(fail["fix"], "Run `sms setup`");
     }
 }

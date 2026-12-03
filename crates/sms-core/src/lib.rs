@@ -14,9 +14,11 @@ pub mod localnet;
 pub mod paths;
 pub mod profile;
 pub mod sdk;
+pub mod sdk_repo;
 pub mod seedvault;
 pub mod setup;
 pub mod theme;
+pub mod tx;
 pub mod util;
 
 pub use paths::SmsPaths;
