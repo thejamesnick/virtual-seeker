@@ -107,3 +107,7 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 - Also fixed before it could fail: `sms setup` always booted with `-gpu host`, and GitHub has no graphics card. `SMS_GPU` now sets the default GPU mode for setup.
 - The Maestro flow now answers PIN prompts in a loop instead of at four fixed moments. A failed e2e run saves its logs and a screenshot.
 - The e2e job has still not run past setup.
+
+### Third GitHub CI run (2026-12-03)
+- `sms setup` and `sms start --localnet` worked on Linux for the first time: Seeker booted, Seed Vault privileged, Surfpool up, mock Genesis Token created.
+- The e2e job then failed with `adb: command not found`. The workflow now adds the SDK's `platform-tools` to PATH. The Maestro flow has still not run.

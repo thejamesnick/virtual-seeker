@@ -80,6 +80,9 @@ jobs:
           mkdir -p "$HOME/.sms/apks"
           cp dist/apks/*.apk "$HOME/.sms/apks/"
           sms setup --accept-licenses
+          # The steps below (and Maestro) call adb by name
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Run Seeker Playground E2E on Localnet
         run: |
           sms start --headless --localnet --gpu swiftshader_indirect
