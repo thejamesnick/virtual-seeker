@@ -108,3 +108,15 @@ Newest at the bottom. Each entry says what was decided, and why.
 ### D26 (2026-12-01): Seeker Playground replaces Fake dApp; one "Seeker dark" look for our apps
 - **Decided:** ship our own test dApp, **Seeker Playground** (`android/sms-playground`): a checklist of real flows (Sign in with Solana, sign message, send 0.001 SOL, airdrop) with inline, copyable proof and a "Run all" button. It takes the Fake dApp's home-screen spot. The Wallet, dApps and approval screens move to Jetpack Compose with a bottom-sheet approval. All our apps use one fixed **Seeker dark** palette: the wallpaper's navy → near-black → teal gradient behind see-through cards, one mint accent, compact headers. Wallpaper-derived Material colors are not used inside the apps.
 - **Why:** the user wanted a "top notch" dApp and wallet that "look like a real Solana Mobile native thing, not an app made by Google". The stock Material look (pale lavender, tall app bars) read as generic Android. The wallet also gained Sign in with Solana (SIWS), and the Playground checks every signature in-app with BouncyCastle Ed25519, because Android's own Ed25519 KeyFactory belongs to the Keystore and can't import a public key.
+
+### D27 (2026-12-03): Fast start only from a snapshot that matches the disk
+- **Decided:** use our own named snapshot and compare every disk file before loading it. When in doubt, boot normally.
+- **Why:** on 2026-12-02 an old snapshot replaced newer phone data after a crash. A "clean stop" flag alone isn't enough: it was written even if the emulator crashed while stopping, and it missed runs outside `sms`.
+
+### D28 (2026-12-03): APK hashes are built into `sms`
+- **Decided:** hashes live inside the program, and each version downloads only its own release.
+- **Why:** Seed Vault runs with special access. A checksum file stored next to the APK could be swapped together with it.
+
+### D29 (2026-12-03): The fake Genesis Token copies a real one
+- **Decided:** same size, authority and extensions as a real one on mainnet. Playground uses the same check as the official package.
+- **Why:** with a looser copy, an app could pass here and fail on a real Seeker, or the other way round.

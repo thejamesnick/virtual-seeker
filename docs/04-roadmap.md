@@ -19,26 +19,26 @@ Targets are rough, not promises.
 - [x] Virtual Seeker created automatically (quick boot ~6 s; named clean snapshots still to do)
 - [x] Surfpool localnet started and connected (`sms start --localnet`)
 - [ ] Test on a fresh Mac (no SDK) and on Linux
-- [x] Seed Vault Simulator APK built automatically by `sms setup` (pinned source); a published prebuilt is still nice-to-have
+- [x] Seed Vault Simulator APK built automatically by `sms setup` (pinned source) (prebuilt APK download is written, not tested: no release published yet)
 - [x] Auto-import the test seed ([doc 09](09-auto-seed-vault.md))
-- [ ] Drop the Java requirement (D4)
+- [ ] Drop the Java requirement (D4): creating the AVD works. Downloading packages (`sdk_repo.rs`) is written, not tested on a fresh machine
 - **Done when:** a new user with no Android Studio runs `setup` → `start` → installs an app → signs a transaction on the virtual Seeker.
 
-## v0.2: Desktop app
+## v0.2: Desktop app (deferred)
 - Tauri app with the phone screen in a Seeker-style frame
 - Solana panel: wallet requests, Seed Vault, network, logs
 - Real Seeker over USB: mirror, install, logs
 
 ## v0.3: Seeker features + compare
-- Mock Genesis Token and `.skr` on localnet
+- [x] Mock Genesis Token and `.skr` on localnet (Surfpool `surfnet_setAccount` / `surfnet_setTokenAccount`)
 - [x] Seeker skin (to scale, symmetric, real colors) + display overlay (camera cutout, status bar) + theme matched to a real Seeker: light, lavender, navy/teal wallpaper ([doc 11](11-seeker-look.md))
 - [x] Seeker-like home screen layout: dApps + Wallet in the real spots, same dock ([doc 11](11-seeker-look.md))
-- Compare mode (virtual vs real)
+- [ ] Compare mode (virtual vs real — parity matrix in [12-parity-audit.md](12-parity-audit.md))
 
 ## v0.4: Automation / CI
-- Scriptable wallet (auto-approve/reject)
-- Maestro flows, GitHub Actions template (Linux + KVM)
-- `sms tx` transaction inspection
+- [x] Scriptable wallet (`policy`: approve/reject/ask + `fault` simulation + multi-account slot)
+- [x] Maestro flows (`tests/maestro/`), GitHub Actions CI + Release workflows (`.github/workflows/`)
+- [x] `sms tx` transaction inspection
 
 ## Later
 - Windows / Linux desktop builds

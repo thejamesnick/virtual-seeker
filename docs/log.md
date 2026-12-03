@@ -62,3 +62,37 @@
 - The emulator crashed (segfault). The next `sms start` loaded the only quick-boot snapshot, from 1 December, and that replaced newer phone data.
 - `sms start` now passes `-no-snapshot`: every start is a normal boot from the newest data. Slower, but safe.
 - `sms stop` runs `sync` on the phone before closing it.
+
+## 2026-12-03: Safe fast starts and checked downloads
+- Fast start is back, without the rollback risk. `sms stop` saves its own snapshot, `sms_clean`, and records the size and time of every disk file only after the emulator answers OK. `sms start` uses the snapshot only if the disk still matches. Anything else is a normal boot.
+- Tested on a throwaway AVD, then deleted: clean stop, forced crash with new data, crash during stop, running outside `sms`, clean again. No file was lost.
+- Downloaded APKs must match a SHA-256 hash that the release build puts inside `sms`. A build without hashes doesn't download APKs. Google's SDK packages must match Google's SHA-1; before, a missing checksum or tool was skipped.
+- Not tested: the GitHub workflows, a real release download, Linux, a fresh machine.
+- Seen once: the first `sms setup` stopped with "adb: unable to connect for root: closed". Running it again worked. Not fixed.
+
+## 2026-12-03: Tested the new features (bugs found)
+Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
+- **Fake Genesis Token: broken.** `sms start --localnet` prints "Could not provision mock Seeker tokens": `surfnet_setAccount` wants hex data and `localnet.rs` sends base64. Nothing is created. `sms start` itself still succeeds.
+- A scratch copy with hex does create the mint, the token account and the `.skr` account. There the group member extension is unreadable: the code writes type 22 (GroupMemberPointer), TokenGroupMember is 23. The metadata pointer names the group address, with no metadata there.
+- Playground labels any Token-2022 account "Genesis Token" (from reading; it checks neither mint nor group).
+- **`sms tx`: works** for a good transaction, a failed one, a bad signature, an unknown one, and no network. `--json` works on a good one. A failed transaction still exits 0 (lookup worked), so scripts must read the status.
+- **Wallet settings by adb: work on a fresh start only.** With the wallet already open, plain `am start` ignores the extras; `--activity-single-top` works. `am start -S` works too.
+- **"Always reject" is skipped on first use:** with no Seed Vault account yet, an app's connect request opens Seed Vault before the policy is checked.
+- `invalid_sig` does not affect sign-and-send (from reading).
+- An unknown fault name is ignored. Account 9 becomes account 1, but the log says 9.
+- Not tested yet (need a PIN): signing with each error mode, account 1 signing, the Maestro flow. `--devnet` and `--no-seeker-tokens` not tested.
+
+### Fixed the same day
+- **Fake Genesis Token:** now created. Account data is sent as hex. The mint copies a real mainnet one: 450 bytes, authority `GT2zuH…` (was the group address), the same five extensions, group member type 23. `sms start --localnet` creates it and `--no-seeker-tokens` skips it. The `.skr` record is still a made-up layout, so real AllDomains lookups won't find it.
+- **Playground:** shows "Genesis Token" only if the mint's group and metadata are both the SGT group (`GenesisToken.kt`, same rule as `@solana-mobile/skr-genesis-token`). 5 new tests.
+- **Wallet:** `MainActivity` is `singleTop`, so adb settings work while it is open. "Always reject" now declines before opening Seed Vault. Account 9 is logged as 1.
+- **`invalid_sig`:** now also corrupts sign-and-send. Not run yet (needs a PIN).
+- Tests: 18 Rust, 12 Android, all pass. Reject on first use and adb settings checked on SmsFeatTest.
+- Not tested: signing in each error mode, account 1 signing, the Playground label on screen, the Maestro flow, the official npm package itself, `sms tx --devnet`.
+
+### PIN tests, same day
+- Works: Genesis Token label on Localnet; connect; Normal mode sign in, sign message and send on Devnet; "Bad sig" makes Playground report the signed message as invalid.
+- "Bad sig" on send: the wallet broke the signature, but the send failed first with "Blockhash not found" (the bug below). Retry skipped, so not proven.
+- **Found and fixed:** "Blockhash not found" on Localnet sends. The wallet set no `preflightCommitment`, so the network used "finalized", which refuses a blockhash under about 8 s old. Repeats every time from the Mac (0, 3, 5, 7 s fail; 10 s works); with "confirmed" all work. `Rpc.kt` now defaults to "confirmed". A real app's own choice still wins. Installed on SmsFeatTest but no send was tried with it (skipped).
+- A transaction older than 20 to 40 s is refused on Localnet (250 ms slots), so a slow approval can fail too.
+- Skipped: RPC error, slow RPC, bad auth, account 1, Maestro flow.
