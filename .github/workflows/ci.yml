@@ -25,6 +25,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''  # the default asks for "tools", which no longer exists
       - name: Run unit tests and build release APKs
         working-directory: android/sms-wallet
         run: ./gradlew --no-daemon :app:testDebugUnitTest :playground:testDebugUnitTest :app:assembleRelease :playground:assembleRelease
@@ -58,8 +60,10 @@ jobs:
       - name: Install Surfpool & Maestro
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/solana-foundation/surfpool/releases/latest/download/surfpool-linux-x86_64.tar.gz \
-            | tar -xz -C "$HOME/.local/bin"
+          # Same version we test with, checked by hash
+          curl -fsSL -o /tmp/surfpool.tar.gz https://github.com/solana-foundation/surfpool/releases/download/v1.6.1/surfpool-linux-x64.tar.gz
+          echo "64cff3fd6bb00bb0d5c7edef2915a491338d14eb19b7130abf9c81ee5357d165  /tmp/surfpool.tar.gz" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f /tmp/surfpool.tar.gz
           curl -Ls "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"

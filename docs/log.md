@@ -96,3 +96,8 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 - **Found and fixed:** "Blockhash not found" on Localnet sends. The wallet set no `preflightCommitment`, so the network used "finalized", which refuses a blockhash under about 8 s old. Repeats every time from the Mac (0, 3, 5, 7 s fail; 10 s works); with "confirmed" all work. `Rpc.kt` now defaults to "confirmed". A real app's own choice still wins. Installed on SmsFeatTest but no send was tried with it (skipped).
 - A transaction older than 20 to 40 s is refused on Localnet (250 ms slots), so a slow approval can fail too.
 - Skipped: RPC error, slow RPC, bad auth, account 1, Maestro flow.
+
+### First GitHub CI run (2026-12-03)
+- Rust job passed. Android job failed in setup, before our code ran: `setup-android` asks for the SDK package `tools`, which no longer exists. Set `packages: ''` in both workflows. The same Gradle command passes on macOS from a clean clone.
+- The e2e job was skipped, but its Surfpool link was a 404 (the file is `linux-x64`). Now pinned to v1.6.1 and checked by hash.
+- Not yet rerun on GitHub.

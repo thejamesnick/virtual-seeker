@@ -63,6 +63,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''  # the default asks for "tools", which no longer exists
       - name: Build SmsTestWallet & SeekerPlayground
         working-directory: android/sms-wallet
         run: ./gradlew --no-daemon :app:assembleRelease :playground:assembleRelease
