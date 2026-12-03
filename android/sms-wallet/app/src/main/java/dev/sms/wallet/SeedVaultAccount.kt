@@ -5,7 +5,7 @@ import android.net.Uri
 import com.solanamobile.seedvault.Wallet
 import com.solanamobile.seedvault.WalletContractV1
 
-/** The one account this test wallet uses: `m/44'/501'/0'` of the seed authorized in Seed Vault. */
+/** Account `m/44'/501'/<slot>'` of the seed authorized in Seed Vault. */
 data class SeedVaultAccount(
     val authToken: Long,
     val publicKey: ByteArray,
@@ -13,16 +13,15 @@ data class SeedVaultAccount(
     val derivationPath: Uri,
 ) {
     companion object {
-        /** Same default account path as Seed Vault's pre-derived accounts. */
-        val DERIVATION_PATH: Uri = Uri.parse("bip32:/m/44'/501'/0'")
+        fun pathForSlot(slot: Int): Uri = Uri.parse("bip32:/m/44'/501'/${slot.coerceIn(0, 1)}'")
 
         private const val PREFS = "sms_wallet"
         private const val KEY_AUTH_TOKEN = "auth_token"
 
-        /** Loads the account if a seed is already authorized for this wallet, else null. */
-        fun load(context: Context): SeedVaultAccount? {
+        /** Loads the active account slot if a seed is already authorized for this wallet, else null. */
+        fun load(context: Context, slot: Int = AccountSlot.get(context)): SeedVaultAccount? {
             val token = savedAuthToken(context) ?: findAuthorizedSeed(context) ?: return null
-            return accountFor(context, token)
+            return accountFor(context, token, pathForSlot(slot))
         }
 
         fun saveAuthToken(context: Context, authToken: Long) {
@@ -52,7 +51,7 @@ data class SeedVaultAccount(
             }
         }.getOrNull()?.also { saveAuthToken(context, it) }
 
-        private fun accountFor(context: Context, authToken: Long): SeedVaultAccount? = runCatching {
+        private fun accountFor(context: Context, authToken: Long, path: Uri): SeedVaultAccount? = runCatching {
             Wallet.getAccounts(
                 context,
                 authToken,
@@ -63,8 +62,8 @@ data class SeedVaultAccount(
                 ),
             )?.use { c ->
                 while (c.moveToNext()) {
-                    if (c.getString(0) == DERIVATION_PATH.toString()) {
-                        return@use SeedVaultAccount(authToken, c.getBlob(1), c.getString(2), DERIVATION_PATH)
+                    if (c.getString(0) == path.toString()) {
+                        return@use SeedVaultAccount(authToken, c.getBlob(1), c.getString(2), path)
                     }
                 }
                 null

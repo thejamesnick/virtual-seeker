@@ -30,6 +30,7 @@
         <activity
             android:name=".MainActivity"
             android:label="Wallet"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Seeker"
             android:exported="true">
             <intent-filter>

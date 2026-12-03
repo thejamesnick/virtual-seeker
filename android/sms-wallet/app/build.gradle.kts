@@ -49,4 +49,5 @@ dependencies {
     // Seed Vault Wallet API (keys + signing live in Seed Vault)
     implementation("com.solanamobile:seedvault-wallet-sdk:0.4.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    testImplementation("junit:junit:4.13.2")
 }

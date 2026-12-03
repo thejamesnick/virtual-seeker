@@ -29,7 +29,8 @@ object Rpc {
     ): String {
         val config = JSONObject().put("encoding", "base64")
         skipPreflight?.let { config.put("skipPreflight", it) }
-        commitment?.let { config.put("preflightCommitment", it) }
+        // The RPC default is "finalized", which refuses a blockhash only a few seconds old ("Blockhash not found").
+        config.put("preflightCommitment", commitment ?: "confirmed")
         maxRetries?.let { config.put("maxRetries", it) }
         minContextSlot?.let { config.put("minContextSlot", it) }
         val body = JSONObject()

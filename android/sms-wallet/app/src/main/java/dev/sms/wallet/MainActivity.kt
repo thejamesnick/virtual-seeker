@@ -68,20 +68,29 @@ import kotlinx.coroutines.launch
 
 /** "Wallet" on the home screen: Seed Vault connection, account, and how app requests are answered. */
 class MainActivity : ComponentActivity() {
-    private data class Status(val vault: Boolean, val permitted: Boolean, val account: SeedVaultAccount?, val policy: Policy)
+    private data class Status(
+        val vault: Boolean,
+        val permitted: Boolean,
+        val account: SeedVaultAccount?,
+        val policy: Policy,
+        val fault: FaultMode,
+        val slot: Int,
+    )
 
-    private var status by mutableStateOf(Status(false, false, null, Policy.ASK))
+    private var status by mutableStateOf(Status(false, false, null, Policy.ASK, FaultMode.NORMAL, 0))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        applyPolicyExtra(intent)
+        applyDevExtras(intent)
         setContent {
             SeekerTheme {
                 WalletScreen(
                     status = status,
                     onConnect = ::connectSeedVault,
                     onPolicy = { Policy.set(this, it); refresh() },
+                    onFault = { FaultMode.set(this, it); refresh() },
+                    onSlot = { AccountSlot.set(this, it); refresh() },
                     onCopy = { value -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Address", value)) },
                 )
             }
@@ -93,15 +102,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        applyPolicyExtra(intent)
+        applyDevExtras(intent)
         refresh()
     }
 
-    /** `adb shell am start -n dev.sms.wallet/.MainActivity --es policy approve|reject|ask` */
-    private fun applyPolicyExtra(intent: Intent?) {
+    /** `adb shell am start -n dev.sms.wallet/.MainActivity --es policy approve --es fault normal --ei account 0` */
+    private fun applyDevExtras(intent: Intent?) {
         Policy.parse(intent?.getStringExtra("policy"))?.let {
             Policy.set(this, it)
             Log.i(TAG, "Policy set to $it")
+        }
+        FaultMode.parse(intent?.getStringExtra("fault"))?.let {
+            FaultMode.set(this, it)
+            Log.i(TAG, "Fault mode set to $it")
+        }
+        if (intent?.hasExtra("account") == true) {
+            val slot = intent.getIntExtra("account", 0).coerceIn(0, 1)
+            AccountSlot.set(this, slot)
+            Log.i(TAG, "Account slot set to $slot")
         }
     }
 
@@ -119,7 +137,8 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         val vault = SeedVault.isAvailable(this, true)
         val permitted = checkSelfPermission(WalletContractV1.PERMISSION_ACCESS_SEED_VAULT) == PackageManager.PERMISSION_GRANTED
-        status = Status(vault, permitted, if (vault && permitted) SeedVaultAccount.load(this) else null, Policy.get(this))
+        val slot = AccountSlot.get(this)
+        status = Status(vault, permitted, if (vault && permitted) SeedVaultAccount.load(this, slot) else null, Policy.get(this), FaultMode.get(this), slot)
     }
 
     private fun connectSeedVault() {
@@ -139,7 +158,14 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun WalletScreen(status: Status, onConnect: () -> Unit, onPolicy: (Policy) -> Unit, onCopy: (String) -> Unit) {
+    private fun WalletScreen(
+        status: Status,
+        onConnect: () -> Unit,
+        onPolicy: (Policy) -> Unit,
+        onFault: (FaultMode) -> Unit,
+        onSlot: (Int) -> Unit,
+        onCopy: (String) -> Unit,
+    ) {
         val scheme = MaterialTheme.colorScheme
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -212,6 +238,29 @@ class MainActivity : ComponentActivity() {
                         },
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+                // Account slot
+                item {
+                    Text("Account slot", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
+                }
+                item {
+                    PillToggle(
+                        options = listOf("Account 0 (0')", "Account 1 (1')"),
+                        selected = status.slot,
+                        onSelect = onSlot,
+                    )
+                }
+                // Fault simulation
+                item {
+                    Text("Fault simulation", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
+                }
+                item {
+                    val modes = FaultMode.entries
+                    PillToggle(
+                        options = modes.map { it.label },
+                        selected = modes.indexOf(status.fault),
+                        onSelect = { onFault(modes[it]) },
                     )
                 }
                 // Test funds warning

@@ -106,6 +106,11 @@ class MwaActivity : ComponentActivity() {
     private fun onAuthorize(request: AuthorizeRequest) {
         val account = SeedVaultAccount.load(this)
         if (account == null) {
+            if (Policy.get(this) == Policy.REJECT) {
+                Log.i(TAG, "Declined authorize (policy=REJECT, no Seed Vault account yet)")
+                request.completeWithDecline()
+                return
+            }
             // First use: ask Seed Vault to authorize a seed for this wallet, then continue.
             Log.i(TAG, "No Seed Vault account yet; asking Seed Vault to authorize a seed")
             pending = Pending.Connect(request)
@@ -255,7 +260,9 @@ class MwaActivity : ComponentActivity() {
                     .getOrElse { e -> return seedVaultFailed(p, resultCode, e) }
                 when (p) {
                     is Pending.SignTx -> {
-                        val signed = p.request.payloads.mapIndexed { i, tx -> SolanaTx.withSignature(tx, p.account.publicKey, signatures[i]) }
+                        val signed = p.request.payloads.mapIndexed { i, tx ->
+                            SolanaTx.withSignature(tx, p.account.publicKey, maybeCorrupt(signatures[i]))
+                        }
                         Log.i(TAG, "Signed ${signed.size} transaction(s) via Seed Vault: ${signatures.joinToString { Base58.encode(it) }}")
                         p.request.completeWithSignedPayloads(signed.toTypedArray())
                     }
@@ -272,7 +279,7 @@ class MwaActivity : ComponentActivity() {
                     arrayOf(AuthorizedAccount(p2.account.publicKey, p2.account.address, "base58", "SMS test account", null, null, null)),
                     null,
                     "sms-wallet".toByteArray(),
-                    SignInResult(p2.account.publicKey, p2.message, signature, "ed25519"),
+                    SignInResult(p2.account.publicKey, p2.message, maybeCorrupt(signature), "ed25519"),
                 )
             }
             REQ_SIGN_MESSAGES -> {
@@ -280,7 +287,7 @@ class MwaActivity : ComponentActivity() {
                 val signatures = runCatching { Wallet.onSignMessagesResult(resultCode, data).map { it.signatures[0] } }
                     .getOrElse { e -> return seedVaultFailed(p, resultCode, e) }
                 // MWA signed message payload = message bytes followed by the signature.
-                val signed = p2.request.payloads.mapIndexed { i, msg -> msg + signatures[i] }
+                val signed = p2.request.payloads.mapIndexed { i, msg -> msg + maybeCorrupt(signatures[i]) }
                 Log.i(TAG, "Signed ${signed.size} message(s) via Seed Vault")
                 p2.request.completeWithSignedPayloads(signed.toTypedArray())
             }
@@ -298,11 +305,28 @@ class MwaActivity : ComponentActivity() {
         }
     }
 
-    private fun send(p: Pending.SignAndSend, signatures: List<ByteArray>) {
+    private fun maybeCorrupt(signature: ByteArray): ByteArray =
+        if (FaultMode.get(this) == FaultMode.INVALID_SIG && signature.isNotEmpty()) {
+            Log.w(TAG, "Fault injection: corrupting signature")
+            signature.clone().also { it[0] = (it[0].toInt() xor 0xff).toByte() }
+        } else signature
+
+    private fun send(p: Pending.SignAndSend, raw: List<ByteArray>) {
+        val signatures = raw.map(::maybeCorrupt)
         val req = p.request
+        val fault = FaultMode.get(this)
         val url = Rpc.urlForChain(req.chain ?: req.cluster)
         val signed = req.payloads.mapIndexed { i, tx -> SolanaTx.withSignature(tx, p.account.publicKey, signatures[i]) }
         scope.launch(Dispatchers.IO) {
+            if (fault == FaultMode.RPC_ERROR) {
+                Log.w(TAG, "Fault injection: simulating RPC submission failure")
+                req.completeWithNotSubmitted(Array(signatures.size) { null })
+                return@launch
+            }
+            if (fault == FaultMode.SLOW_RPC) {
+                Log.i(TAG, "Fault injection: delaying RPC by 2.5s")
+                kotlinx.coroutines.delay(2_500L)
+            }
             val submitted = signed.map { tx ->
                 runCatching { Rpc.sendTransaction(url, tx, req.skipPreflight, req.commitment, req.maxRetries, req.minContextSlot) }
                     .onSuccess { Log.i(TAG, "Sent transaction $it to $url") }
@@ -319,7 +343,6 @@ class MwaActivity : ComponentActivity() {
 
     // ---- approval -------------------------------------------------------------------------------
 
-    /** Applies the policy, or shows an Approve / Decline dialog. */
     /** "solana:localnet" -> "Localnet", unknown -> "Default network". */
     private fun networkLabel(chain: String?): String = when (chain) {
         null -> "Default network"
@@ -356,7 +379,14 @@ class MwaActivity : ComponentActivity() {
         }
 
         override fun onAuthorizeRequest(request: AuthorizeRequest) = runOnUiThread { onAuthorize(request) }
-        override fun onReauthorizeRequest(request: ReauthorizeRequest) = request.completeWithReauthorize()
+        override fun onReauthorizeRequest(request: ReauthorizeRequest) {
+            if (FaultMode.get(this@MwaActivity) == FaultMode.EXPIRED_AUTH) {
+                Log.w(TAG, "Fault injection: rejecting reauthorize (expired auth)")
+                request.completeWithDecline()
+            } else {
+                request.completeWithReauthorize()
+            }
+        }
         override fun onSignTransactionsRequest(request: SignTransactionsRequest) = runOnUiThread { onSignTransactions(request) }
         override fun onSignMessagesRequest(request: SignMessagesRequest) = runOnUiThread { onSignMessages(request) }
         override fun onSignAndSendTransactionsRequest(request: SignAndSendTransactionsRequest) = runOnUiThread { onSignAndSend(request) }

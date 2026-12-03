@@ -45,6 +45,27 @@ class Rpc(private val url: String) {
         (call("getBalance", JSONArray().put(address).put(JSONObject().put("commitment", "confirmed"))) as JSONObject)
             .getLong("value")
 
+    /** True if [owner] holds a Seeker Genesis Token. Same check as @solana-mobile/skr-genesis-token. */
+    fun hasGenesisToken(owner: String): Boolean {
+        val accounts = (call("getTokenAccountsByOwner", JSONArray().put(owner)
+            .put(JSONObject().put("programId", GenesisToken.TOKEN_2022))
+            .put(JSONObject().put("encoding", "jsonParsed"))) as JSONObject).getJSONArray("value")
+        val mints = (0 until accounts.length())
+            .map { accounts.getJSONObject(it).getJSONObject("account").getJSONObject("data").getJSONObject("parsed").getJSONObject("info") }
+            .filter { it.getJSONObject("tokenAmount").getString("amount") != "0" }
+            .map { it.getString("mint") }.distinct()
+        return mints.chunked(100).any { batch ->
+            val found = (call("getMultipleAccounts", JSONArray().put(JSONArray(batch))
+                .put(JSONObject().put("encoding", "base64"))) as JSONObject).getJSONArray("value")
+            (0 until found.length()).any { i ->
+                found.optJSONObject(i)?.let {
+                    it.getString("owner") == GenesisToken.TOKEN_2022 &&
+                        GenesisToken.isGenesisMint(java.util.Base64.getDecoder().decode(it.getJSONArray("data").getString(0)))
+                } ?: false
+            }
+        }
+    }
+
     fun requestAirdrop(address: String, lamports: Long): String =
         call("requestAirdrop", JSONArray().put(address).put(lamports)) as String
 
