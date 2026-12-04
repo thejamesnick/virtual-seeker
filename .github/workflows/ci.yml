@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust tests & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+      - run: cargo build --release -p sms-cli
+
+  android:
+    name: Android unit tests & release APKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''  # the default asks for "tools", which no longer exists
+      - name: Run unit tests and build release APKs
+        working-directory: android/sms-wallet
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :playground:testDebugUnitTest :app:assembleRelease :playground:assembleRelease
+      - name: Collect APKs
+        run: |
+          mkdir -p dist/apks
+          cp android/sms-wallet/app/build/outputs/apk/release/app-release.apk dist/apks/SmsTestWallet.apk
+          cp android/sms-playground/build/outputs/apk/release/playground-release.apk dist/apks/SeekerPlayground.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sms-android-apks
+          path: dist/apks/*.apk
+          if-no-files-found: error
+
+  e2e:
+    name: Virtual Seeker E2E (Linux + KVM)
+    runs-on: ubuntu-latest
+    needs: [rust, android]
+    timeout-minutes: 60
+    env:
+      SMS_GPU: swiftshader_indirect  # GitHub's machines have no graphics card
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: sms-android-apks
+          path: dist/apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Surfpool & Maestro
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          # Same version we test with, checked by hash
+          curl -fsSL -o /tmp/surfpool.tar.gz https://github.com/solana-foundation/surfpool/releases/download/v1.6.1/surfpool-linux-x64.tar.gz
+          echo "64cff3fd6bb00bb0d5c7edef2915a491338d14eb19b7130abf9c81ee5357d165  /tmp/surfpool.tar.gz" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f /tmp/surfpool.tar.gz
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Build sms & set up Virtual Seeker
+        run: |
+          cargo install --path crates/sms-cli
+          mkdir -p "$HOME/.sms/apks"
+          cp dist/apks/*.apk "$HOME/.sms/apks/"
+          sms setup --accept-licenses
+          # The steps below (and Maestro) call adb by name
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Run Seeker Playground E2E on Localnet
+        run: |
+          sms start --headless --localnet --gpu swiftshader_indirect
+          # Software graphics are slow: draw a quarter of the pixels (same layout), no animations, no on-screen keyboard
+          adb shell wm size 600x1335
+          adb shell wm density 240
+          for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
+          adb shell settings put secure show_ime_with_hard_keyboard 0
+          sleep 60  # let first-boot background work finish
+          adb shell am start -n dev.sms.wallet/.MainActivity --es policy approve
+          sleep 5
+          maestro test tests/maestro/wallet-connect.yaml
+          maestro test tests/maestro/playground-localnet.yaml
+          sms stop
+      - name: Save logs and a screenshot if it failed
+        if: failure()
+        run: |
+          mkdir -p e2e-logs
+          cp -r "$HOME/.sms/logs" e2e-logs/ || true
+          cp -r "$HOME/.maestro/tests" e2e-logs/maestro || true
+          timeout 30 adb exec-out screencap -p > e2e-logs/screen.png || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-logs
+          path: e2e-logs

@@ -138,6 +138,7 @@ class PlaygroundState(private val prefs: android.content.SharedPreferences) {
     )
     var publicKey by mutableStateOf<ByteArray?>(null)
     var balance by mutableStateOf<Long?>(null)
+    var hasGenesisToken by mutableStateOf<Boolean?>(null)
     var running by mutableStateOf<Flow?>(null)
     var connecting by mutableStateOf(false)
     var runningAll by mutableStateOf(false)
@@ -149,7 +150,7 @@ class PlaygroundState(private val prefs: android.content.SharedPreferences) {
     fun selectNetwork(n: Network) {
         network = n
         prefs.edit().putString("network", n.name).apply()
-        publicKey = null; balance = null
+        publicKey = null; balance = null; hasGenesisToken = null
         results.clear()
     }
 
@@ -186,7 +187,7 @@ private class Actions(private val s: PlaygroundState, private val mwa: Mwa, priv
         s.connecting = true
         scope.launch {
             mwa.disconnect(s.network)
-            s.publicKey = null; s.balance = null
+            s.publicKey = null; s.balance = null; s.hasGenesisToken = null
             s.results.clear()
             s.connecting = false
         }
@@ -195,9 +196,18 @@ private class Actions(private val s: PlaygroundState, private val mwa: Mwa, priv
     suspend fun refreshBalance() {
         val pk = s.publicKey ?: return
         val network = s.network
-        val fresh = withContext(Dispatchers.IO) { runCatching { Rpc(network.rpcUrl).balanceLamports(Base58.encode(pk)) }.getOrNull() }
+        val addr = Base58.encode(pk)
+        val (fresh, sgt) = withContext(Dispatchers.IO) {
+            val rpc = Rpc(network.rpcUrl)
+            val bal = runCatching { rpc.balanceLamports(addr) }.getOrNull()
+            val hasSgt = if (network == Network.LOCALNET) runCatching { rpc.hasGenesisToken(addr) }.getOrNull() else null
+            bal to hasSgt
+        }
         // Keep the last known balance through a failed request; drop it if the account or network changed meanwhile.
-        if (s.publicKey.contentEquals(pk) && s.network == network && fresh != null) s.balance = fresh
+        if (s.publicKey.contentEquals(pk) && s.network == network) {
+            if (fresh != null) s.balance = fresh
+            if (sgt != null) s.hasGenesisToken = sgt
+        }
     }
 
     /** Runs one flow; returns whether it succeeded. */
@@ -419,7 +429,8 @@ private fun AccountPanel(s: PlaygroundState, actions: Actions, onCopy: (Proof) -
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(if (connected) scheme.primary else scheme.outline, CircleShape))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (connected) "Connected · ${s.network.label}" else "Not connected", style = MaterialTheme.typography.labelLarge,
+                    val perks = if (s.network == Network.LOCALNET && s.hasGenesisToken == true) " · Genesis Token" else ""
+                    Text(if (connected) "Connected · ${s.network.label}$perks" else "Not connected", style = MaterialTheme.typography.labelLarge,
                         color = if (connected) scheme.primary else scheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.Bottom) {

@@ -1,0 +1,36 @@
+appId: dev.sms.playground
+---
+# End-to-end check on Localnet (Surfpool):
+# Precondition: `sms start --localnet` running, and SMS Test Wallet policy set to `approve`:
+#   adb shell am start -n dev.sms.wallet/.MainActivity --es policy approve
+- launchApp:
+    clearState: true
+- assertVisible: "Playground"
+- tapOn: "Localnet"
+- tapOn: "Run all"
+
+# Handle Seed Vault PIN prompts whenever they appear (connect, sign in, sign message, send).
+# Fixed count: the later results are below the fold, so nothing on screen says the run has finished.
+- repeat:
+    times: 20
+    commands:
+      - runFlow: seedvault-pin.yaml
+      - waitForAnimationToEnd:
+          timeout: 3000
+
+# Verify every flow passed, in screen order. The list only draws what is on screen, so scroll to each.
+- scrollUntilVisible:
+    element: "Signature verified.*"
+    direction: DOWN
+    speed: 20
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Transaction confirmed.*"
+    direction: DOWN
+    speed: 20
+    timeout: 60000
+- scrollUntilVisible:
+    element: "1 SOL received.*"
+    direction: DOWN
+    speed: 20
+    timeout: 60000

@@ -1,0 +1,12 @@
+appId: com.solanamobile.seedvaultimpl
+---
+# Enters the public test seed PIN (1234) if the Seed Vault approval sheet is on screen.
+- runFlow:
+    when:
+      visible: "Use password"
+    commands:
+      - tapOn: "Use password"
+      - tapOn:
+          id: "PinEntryField"
+      - inputText: "1234"
+      - tapOn: "OK"

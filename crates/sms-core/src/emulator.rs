@@ -16,16 +16,41 @@ pub struct StartOptions {
     pub avd: String,
     /// No emulator window (CI / desktop app streaming).
     pub headless: bool,
-    /// `host` (Mac/PC GPU, default) or `swiftshader_indirect` (software).
+    /// `host` (Mac/PC GPU, default; `SMS_GPU` changes the default `sms setup` uses) or `swiftshader_indirect` (software).
     pub gpu: String,
     /// Factory-reset user data on this boot.
     pub wipe: bool,
+    /// Skip quick-boot snapshot on this boot (cold boot from disk).
+    pub cold: bool,
 }
 
 impl Default for StartOptions {
     fn default() -> Self {
-        Self { avd: profile::avd_name(), headless: false, gpu: "host".into(), wipe: false }
+        Self { avd: profile::avd_name(), headless: false, gpu: std::env::var("SMS_GPU").unwrap_or_else(|_| "host".into()), wipe: false, cold: false }
     }
+}
+
+/// Our own snapshot. The emulator's automatic one is never used: after a crash it can be older than the disk.
+const SNAPSHOT: &str = "sms_clean";
+
+/// Every disk file of the AVD with its size and time. Any later run of the phone changes it.
+fn disk_state(avd: &str) -> Option<String> {
+    let mut lines = Vec::new();
+    for e in std::fs::read_dir(avd_dir(avd).ok()?).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !(name.ends_with(".qcow2") || name.ends_with(".img")) {
+            continue;
+        }
+        let m = e.metadata().ok()?;
+        let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+        lines.push(format!("{name} {} {t}", m.len()));
+    }
+    lines.sort();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+pub fn clean_shutdown_marker(sms: &SmsPaths, avd: &str) -> PathBuf {
+    sms.run().join(format!("{avd}.clean_shutdown"))
 }
 
 pub fn avd_dir(avd: &str) -> Result<PathBuf> {
@@ -57,13 +82,25 @@ pub fn start(sdk: &AndroidSdk, sms: &SmsPaths, opts: &StartOptions) -> Result<Ad
     // Make sure the adb server is up before the emulator registers with it.
     let _ = Command::new(sdk.adb()).arg("start-server").output();
 
+    let marker = clean_shutdown_marker(sms, &opts.avd);
+    // Fast start only if the disk is exactly as the last clean stop left it.
+    let saved = std::fs::read_to_string(&marker).ok();
+    let use_snapshot = saved.is_some() && saved == disk_state(&opts.avd) && !opts.wipe && !opts.cold;
+    // Must be gone before launch, so a crash can never lead to an old snapshot.
+    if marker.exists() {
+        std::fs::remove_file(&marker).with_context(|| format!("removing {}", marker.display()))?;
+    }
+
     let log_path = sms.logs().join("emulator.log");
     let log = File::create(&log_path).with_context(|| format!("creating {}", log_path.display()))?;
     let mut cmd = Command::new(sdk.emulator());
     // -writable-system is required every launch: it loads the Seeker identity + privileged Seed Vault.
-    // -no-snapshot: after a crash, the quick-boot snapshot is older than the disk, and loading it rolls the
-    // whole phone back. A normal boot is slower but always uses the newest data.
-    cmd.args(["-avd", &opts.avd, "-writable-system", "-gpu", &opts.gpu, "-no-boot-anim", "-no-snapshot"]);
+    cmd.args(["-avd", &opts.avd, "-writable-system", "-gpu", &opts.gpu, "-no-boot-anim"]);
+    if use_snapshot {
+        cmd.args(["-snapshot", SNAPSHOT, "-no-snapshot-save"]);
+    } else {
+        cmd.arg("-no-snapshot");
+    }
     if opts.headless {
         cmd.arg("-no-window");
     }
@@ -89,12 +126,18 @@ pub fn stop(sdk: &AndroidSdk, sms: &SmsPaths, avd: &str) -> Result<bool> {
     let Some(adb) = find_running(sdk, avd) else {
         return Ok(false);
     };
-    // No snapshot is saved, so make sure Android has written everything to disk first.
+    let _ = std::fs::remove_file(clean_shutdown_marker(sms, avd));
     let _ = adb.run(&["shell", "sync"]);
+    // The emulator answers "OK" only once the snapshot is completely written.
+    let saved = adb.run(&["emu", "avd", "snapshot", "save", SNAPSHOT]).is_ok_and(|out| out.trim_end().ends_with("OK"));
     adb.run(&["emu", "kill"])?;
     util::wait_for(Duration::from_secs(180), Duration::from_secs(1), || find_running(sdk, avd).is_none().then_some(()))
         .context("emulator did not stop within 3 minutes")?;
     let _ = std::fs::remove_file(sms.run().join("emulator.pid"));
+    // Without this file the next start is a normal boot, which is always safe.
+    if saved && let Some(state) = disk_state(avd) {
+        let _ = std::fs::write(clean_shutdown_marker(sms, avd), state);
+    }
     Ok(true)
 }
 
@@ -107,6 +150,11 @@ pub fn apply_hardware_profile(avd: &str) -> Result<()> {
 pub fn set_avd_config(avd: &str, settings: &[(&str, &str)]) -> Result<()> {
     let cfg = avd_dir(avd)?.join("config.ini");
     let text = std::fs::read_to_string(&cfg).with_context(|| format!("reading {}", cfg.display()))?;
+    std::fs::write(&cfg, update_config_lines(&text, settings))?;
+    Ok(())
+}
+
+pub(crate) fn update_config_lines(text: &str, settings: &[(&str, &str)]) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     for &(key, value) in settings {
         let new_line = format!("{key}={value}");
@@ -115,15 +163,39 @@ pub fn set_avd_config(avd: &str, settings: &[(&str, &str)]) -> Result<()> {
             None => lines.push(new_line),
         }
     }
-    std::fs::write(&cfg, lines.join("\n") + "\n")?;
-    Ok(())
+    lines.join("\n") + "\n"
 }
 
 /// Reads one key from the AVD's `config.ini`.
 pub fn avd_config_value(avd: &str, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(avd_dir(avd).ok()?.join("config.ini")).ok()?;
+    parse_config_value(&text, key)
+}
+
+pub(crate) fn parse_config_value(text: &str, key: &str) -> Option<String> {
     text.lines()
         .filter_map(|l| l.split_once('='))
         .find(|(k, _)| k.trim() == key)
         .map(|(_, v)| v.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updates_and_appends_config_lines() {
+        let input = "# comment\nhw.lcd.width = 1080\nhw.ramSize=2048\n";
+        let updated = update_config_lines(input, &[("hw.lcd.width", "1200"), ("hw.gpu.mode", "host")]);
+        assert_eq!(parse_config_value(&updated, "hw.lcd.width").as_deref(), Some("1200"));
+        assert_eq!(parse_config_value(&updated, "hw.ramSize").as_deref(), Some("2048"));
+        assert_eq!(parse_config_value(&updated, "hw.gpu.mode").as_deref(), Some("host"));
+        assert!(updated.starts_with("# comment\n"));
+    }
+
+    #[test]
+    fn clean_shutdown_marker_path_lives_in_run_dir() {
+        let sms = SmsPaths { home: PathBuf::from("/tmp/sms-test") };
+        assert_eq!(clean_shutdown_marker(&sms, "Seeker"), PathBuf::from("/tmp/sms-test/run/Seeker.clean_shutdown"));
+    }
 }

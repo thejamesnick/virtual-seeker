@@ -48,6 +48,9 @@ pub fn avd_name() -> String {
     std::env::var("SMS_AVD").unwrap_or_else(|_| DEFAULT_AVD.to_string())
 }
 
+/// GitHub Releases base URL for prebuilt Virtual Seeker APKs (override with `SMS_RELEASE_URL`).
+pub const RELEASES_BASE_URL: &str = concat!("https://github.com/thejamesnick/virtual-seeker/releases/download/v", env!("CARGO_PKG_VERSION"));
+
 /// Official MWA test wallet from the mobile-wallet-adapter GitHub releases.
 pub const FAKEWALLET_URL: &str = "https://github.com/solana-mobile/mobile-wallet-adapter/releases/download/%40solana-mobile/mobile-wallet-adapter-protocol%403.0.1/fakewallet-v1-release.apk";
 pub const FAKEWALLET_PACKAGE: &str = "com.solana.mobilewalletadapter.fakewallet";

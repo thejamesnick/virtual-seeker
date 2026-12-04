@@ -13,7 +13,7 @@ use sms_core::adb::{self, Adb};
 use sms_core::doctor::{self, Status};
 use sms_core::emulator::{self, StartOptions};
 use sms_core::setup::{self, SetupOptions};
-use sms_core::{identity, localnet, profile, AndroidSdk, SmsPaths};
+use sms_core::{identity, localnet, profile, tx, AndroidSdk, SmsPaths};
 
 /// Logcat tags that show the Mobile Wallet Adapter and Seed Vault flow (see docs/07).
 const SOLANA_LOG_TAGS: &[&str] = &[
@@ -84,6 +84,12 @@ enum Cmd {
         /// Factory-reset the device's user data on this boot
         #[arg(long)]
         wipe: bool,
+        /// Cold boot from disk instead of loading the last clean-shutdown snapshot
+        #[arg(long)]
+        cold: bool,
+        /// Skip provisioning mock Genesis Token & .skr domain on localnet
+        #[arg(long)]
+        no_seeker_tokens: bool,
     },
     /// Stop the virtual Seeker (and the local network `sms start` launched)
     Stop {
@@ -119,6 +125,20 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect a Solana transaction on localnet or devnet
+    Tx {
+        /// Base58 transaction signature
+        signature: String,
+        /// Query Solana Devnet instead of localnet
+        #[arg(long)]
+        devnet: bool,
+        /// Custom RPC URL (overrides --devnet / localnet)
+        #[arg(long, value_name = "URL")]
+        rpc: Option<String>,
+        /// Print raw JSON response
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -143,11 +163,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Setup { accept_licenses, recreate, seed_vault_apk, no_seed_vault, no_device } => {
             setup_cmd(&sms, &avd, accept_licenses, recreate, seed_vault_apk, no_seed_vault, no_device)
         }
-        Cmd::Start { headless, localnet, gpu, wipe } => start_cmd(&sms, &avd, headless, localnet, gpu, wipe),
+        Cmd::Start { headless, localnet, gpu, wipe, cold, no_seeker_tokens } => {
+            start_cmd(&sms, &avd, headless, localnet, gpu, wipe, cold, no_seeker_tokens)
+        }
         Cmd::Stop { keep_localnet } => stop_cmd(&sms, &avd, keep_localnet),
         Cmd::Install { apks, serial } => install_cmd(&sms, &avd, apks, serial),
         Cmd::Logs { app, all, clear, serial } => logs_cmd(&sms, &avd, app, all, clear, serial),
         Cmd::Devices { json } => devices_cmd(&sms, json),
+        Cmd::Tx { signature, devnet, rpc, json } => tx_cmd(&signature, devnet, rpc, json),
     }
 }
 
@@ -217,7 +240,16 @@ fn ask_license() -> Result<bool> {
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
-fn start_cmd(sms: &SmsPaths, avd: &str, headless: bool, localnet: bool, gpu: String, wipe: bool) -> Result<ExitCode> {
+fn start_cmd(
+    sms: &SmsPaths,
+    avd: &str,
+    headless: bool,
+    localnet: bool,
+    gpu: String,
+    wipe: bool,
+    cold: bool,
+    no_seeker_tokens: bool,
+) -> Result<ExitCode> {
     let sdk = require_sdk(sms)?;
     let started = Instant::now();
     // Self-healing: if the virtual Seeker was deleted, rebuild it instead of failing.
@@ -233,13 +265,20 @@ fn start_cmd(sms: &SmsPaths, avd: &str, headless: bool, localnet: bool, gpu: Str
     if !already {
         println!("→ Starting virtual Seeker '{avd}'{}", if headless { " (headless)" } else { "" });
     }
-    let adb = emulator::start(&sdk, sms, &StartOptions { avd: avd.to_string(), headless, gpu, wipe })?;
+    let adb = emulator::start(&sdk, sms, &StartOptions { avd: avd.to_string(), headless, gpu, wipe, cold })?;
 
+    let mut perks = None;
     if localnet {
         if localnet::start(sms)? {
             println!("→ Started local Solana network (Surfpool) at {}", localnet::rpc_url());
         } else {
             println!("→ Using the local Solana network already running at {}", localnet::rpc_url());
+        }
+        if !no_seeker_tokens {
+            match localnet::provision_seeker_perks(&localnet::rpc_url()) {
+                Ok(p) => perks = Some(p),
+                Err(e) => eprintln!("! Could not provision mock Seeker tokens on localnet: {e:#}"),
+            }
         }
     }
     // Device localhost:8899/8900 → host, for wallets that use "localnet" (e.g. fakewallet).
@@ -255,6 +294,9 @@ fn start_cmd(sms: &SmsPaths, avd: &str, headless: bool, localnet: bool, gpu: Str
     println!("  screen     {}", adb.shell("wm size").unwrap_or_default().replace("Physical size: ", ""));
     println!("  seed vault {}", if identity::is_privileged(&adb, profile::SEED_VAULT_PACKAGE) { "installed (privileged)" } else { "not installed" });
     println!("  localnet   {}", if localnet::is_running() { format!("{} (device: http://localhost:{})", localnet::rpc_url(), localnet::RPC_PORT) } else { "off (use --localnet)".into() });
+    if let Some(p) = perks {
+        println!("  perks      Genesis Token ({}) + {} (mock)", p.sgt_mint, p.skr_domain);
+    }
     if !identity::has_seeker_identity(&adb) {
         println!("\n! The device doesn't report itself as a Seeker yet. Run `sms setup`.");
     }
@@ -373,6 +415,23 @@ fn devices_cmd(sms: &SmsPaths, json: bool) -> Result<ExitCode> {
                 r["state"].as_str().unwrap_or_default()
             );
         }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn tx_cmd(signature: &str, devnet: bool, rpc: Option<String>, json: bool) -> Result<ExitCode> {
+    let url = rpc.unwrap_or_else(|| {
+        if devnet {
+            "https://api.devnet.solana.com".to_string()
+        } else {
+            localnet::rpc_url()
+        }
+    });
+    let parsed = tx::fetch_transaction(&url, signature)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&parsed)?);
+    } else {
+        println!("{}", tx::format_transaction(&parsed, signature));
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -23,14 +23,17 @@ pub struct DeviceEntry {
 
 pub fn devices(adb_bin: &Path) -> Result<Vec<DeviceEntry>> {
     let text = util::run_text(Command::new(adb_bin).arg("devices"))?;
-    Ok(text
-        .lines()
+    Ok(parse_devices(&text))
+}
+
+pub fn parse_devices(text: &str) -> Vec<DeviceEntry> {
+    text.lines()
         .skip(1)
         .filter_map(|l| {
             let mut parts = l.split_whitespace();
             Some(DeviceEntry { serial: parts.next()?.to_string(), state: parts.next()?.to_string() })
         })
-        .collect())
+        .collect()
 }
 
 impl Adb {
@@ -120,5 +123,23 @@ impl Adb {
         std::thread::sleep(Duration::from_secs(3));
         self.run(&["wait-for-device"])?;
         self.wait_boot(timeout)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_adb_devices_output() {
+        let out = "List of devices attached\nemulator-5554\tdevice\nR5CX123456\tunauthorized\n192.168.1.10:5555 offline\n\n";
+        let entries = parse_devices(out);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].serial, "emulator-5554");
+        assert_eq!(entries[0].state, "device");
+        assert_eq!(entries[1].serial, "R5CX123456");
+        assert_eq!(entries[1].state, "unauthorized");
+        assert_eq!(entries[2].serial, "192.168.1.10:5555");
+        assert_eq!(entries[2].state, "offline");
     }
 }

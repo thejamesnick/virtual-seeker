@@ -88,3 +88,17 @@ pub fn use_private_avd_home(sms: &SmsPaths, avd: &str) -> Result<()> {
     unsafe { std::env::set_var("ANDROID_AVD_HOME", &private) };
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_resolve_under_home() {
+        let sms = SmsPaths { home: PathBuf::from("/tmp/sms-unit") };
+        assert_eq!(sms.apks(), PathBuf::from("/tmp/sms-unit/apks"));
+        assert_eq!(sms.logs(), PathBuf::from("/tmp/sms-unit/logs"));
+        assert_eq!(sms.run(), PathBuf::from("/tmp/sms-unit/run"));
+        assert_eq!(sms.avd(), PathBuf::from("/tmp/sms-unit/avd"));
+    }
+}

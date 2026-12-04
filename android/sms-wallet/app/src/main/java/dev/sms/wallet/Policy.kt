@@ -29,3 +29,46 @@ enum class Policy(val label: String) {
         fun parse(value: String?): Policy? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
     }
 }
+
+/**
+ * Fault-injection mode for testing dApp error handling:
+ *   adb shell am start -n dev.sms.wallet/.MainActivity --es fault slow_rpc
+ */
+enum class FaultMode(val label: String) {
+    NORMAL("Normal"),
+    SLOW_RPC("Slow RPC"),
+    RPC_ERROR("RPC err"),
+    EXPIRED_AUTH("Bad auth"),
+    INVALID_SIG("Bad sig");
+
+    companion object {
+        private const val PREFS = "sms_wallet"
+        private const val KEY = "fault_mode"
+
+        fun get(context: Context): FaultMode =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+                ?.let { name -> entries.firstOrNull { it.name.equals(name, ignoreCase = true) } } ?: NORMAL
+
+        fun set(context: Context, mode: FaultMode) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, mode.name).apply()
+        }
+
+        fun parse(value: String?): FaultMode? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+/**
+ * Seed Vault account index (`m/44'/501'/0'` or `m/44'/501'/1'`):
+ *   adb shell am start -n dev.sms.wallet/.MainActivity --ei account 1
+ */
+object AccountSlot {
+    private const val PREFS = "sms_wallet"
+    private const val KEY = "account_slot"
+
+    fun get(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY, 0).coerceIn(0, 1)
+
+    fun set(context: Context, slot: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY, slot.coerceIn(0, 1)).apply()
+    }
+}
