@@ -29,16 +29,6 @@ Targets are rough, not promises.
 - Solana panel: wallet requests, Seed Vault, network, logs
 - Real Seeker over USB: mirror, install, logs
 
-**Status (2026-12-04):** not started, on purpose. Optional: the CLI already does everything the app would do. Picture and pieces: [03-architecture.md](03-architecture.md); reasons: D3 and D5 in [decisions.md](decisions.md).
-
-**Hard parts to plan for:**
-- Showing the phone screen inside our own window. Today the emulator opens its own window. The app needs the emulator's screen stream (its gRPC API) and has to send taps and keys back. This is the biggest job.
-- Wallet requests in the side panel. The test wallet would have to tell the app about each request and wait for an answer. It already has Ask / Approve / Reject.
-- A real Seeker over USB: scrcpy (Apache-2.0) for the screen.
-- Sharing it: a Mac app has to be signed and notarized (Apple Developer account, $99 a year), or people get a warning when they open it. Windows and Linux builds come later.
-
-**Suggested first step:** a small Tauri window that calls `sms-core` to start and stop the phone and shows its status (no screen yet). Then add the screen, then the side panel.
-
 ## v0.3: Seeker features + compare
 - [x] Mock Genesis Token and `.skr` on localnet (Surfpool `surfnet_setAccount` / `surfnet_setTokenAccount`)
 - [x] Seeker skin (to scale, symmetric, real colors) + display overlay (camera cutout, status bar) + theme matched to a real Seeker: light, lavender, navy/teal wallpaper ([doc 11](11-seeker-look.md))
