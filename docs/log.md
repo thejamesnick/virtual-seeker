@@ -120,3 +120,7 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 ### Fifth GitHub CI run (2026-12-04)
 - The timeout fix worked: the wallet connected, and three PINs went through. Sign in, sign message, airdrop and send all worked on Linux. The proof is in the saved screenshot and Surfpool log: both signatures verified, one transaction processed, balance 0.9990 SOL (1 SOL minus the send and fee).
 - The e2e job still failed because the flow looked for "1 SOL received" without scrolling. That row, and "Transaction confirmed", are below the bottom of the screen. The flow now scrolls to each result. Not yet rerun on GitHub.
+
+### Sixth GitHub CI run (2026-12-04)
+- All three jobs passed (Rust, Android, e2e) on commit 1db0d00, run 47262264525. This is the first full end-to-end pass on GitHub: virtual Seeker boots on Linux, Seed Vault PINs go in, and Playground's sign in, sign message, airdrop and send all pass on Localnet.
+- The PR is ready to merge. Not merged yet.
