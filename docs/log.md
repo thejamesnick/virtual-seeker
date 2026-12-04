@@ -116,3 +116,7 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 - The Maestro flow ran for the first time. It opened Playground, chose Localnet and typed the first Seed Vault PIN, then sign-in failed: "Timed out waiting for response with id=1".
 - Cause: first connect needs two PINs, the first took about 80 s on GitHub's machine (software graphics; the on-screen keyboard also froze), and the MWA client gives up after 90 s.
 - Changed for CI only: quarter-size screen with the same layout, no animations, no on-screen keyboard, 60 s settle time, and a new `wallet-connect.yaml` flow that uses the first PIN before Playground starts its timer. Not yet rerun on GitHub.
+
+### Fifth GitHub CI run (2026-12-04)
+- The timeout fix worked: the wallet connected, and three PINs went through. Sign in, sign message, airdrop and send all worked on Linux. The proof is in the saved screenshot and Surfpool log: both signatures verified, one transaction processed, balance 0.9990 SOL (1 SOL minus the send and fee).
+- The e2e job still failed because the flow looked for "1 SOL received" without scrolling. That row, and "Transaction confirmed", are below the bottom of the screen. The flow now scrolls to each result. Not yet rerun on GitHub.
