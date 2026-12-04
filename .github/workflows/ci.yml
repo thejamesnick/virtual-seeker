@@ -86,8 +86,15 @@ jobs:
       - name: Run Seeker Playground E2E on Localnet
         run: |
           sms start --headless --localnet --gpu swiftshader_indirect
+          # Software graphics are slow: draw a quarter of the pixels (same layout), no animations, no on-screen keyboard
+          adb shell wm size 600x1335
+          adb shell wm density 240
+          for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
+          adb shell settings put secure show_ime_with_hard_keyboard 0
+          sleep 60  # let first-boot background work finish
           adb shell am start -n dev.sms.wallet/.MainActivity --es policy approve
-          sleep 2
+          sleep 5
+          maestro test tests/maestro/wallet-connect.yaml
           maestro test tests/maestro/playground-localnet.yaml
           sms stop
       - name: Save logs and a screenshot if it failed

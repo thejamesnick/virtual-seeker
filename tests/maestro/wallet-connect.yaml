@@ -1,0 +1,20 @@
+appId: dev.sms.wallet
+---
+# Connects the SMS Test Wallet to Seed Vault, so Playground's sign-in needs one PIN instead of two
+# (a dApp gives up after 90 seconds, and a slow machine can't type two PINs in that time).
+- launchApp
+- extendedWaitUntil:
+    visible: "SMS Test Wallet · Seed Vault"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Connect Seed Vault"
+    commands:
+      - tapOn: "Connect Seed Vault"
+      - extendedWaitUntil:
+          visible: "Use password"
+          timeout: 60000
+      - runFlow: seedvault-pin.yaml
+- extendedWaitUntil:
+    visible: "Seed Vault · .*44.*"
+    timeout: 60000

@@ -111,3 +111,8 @@ Throwaway AVD SmsFeatTest, Surfpool 1.6.1. Android unit tests: 7 pass.
 ### Third GitHub CI run (2026-12-03)
 - `sms setup` and `sms start --localnet` worked on Linux for the first time: Seeker booted, Seed Vault privileged, Surfpool up, mock Genesis Token created.
 - The e2e job then failed with `adb: command not found`. The workflow now adds the SDK's `platform-tools` to PATH. The Maestro flow has still not run.
+
+### Fourth GitHub CI run (2026-12-03)
+- The Maestro flow ran for the first time. It opened Playground, chose Localnet and typed the first Seed Vault PIN, then sign-in failed: "Timed out waiting for response with id=1".
+- Cause: first connect needs two PINs, the first took about 80 s on GitHub's machine (software graphics; the on-screen keyboard also froze), and the MWA client gives up after 90 s.
+- Changed for CI only: quarter-size screen with the same layout, no animations, no on-screen keyboard, 60 s settle time, and a new `wallet-connect.yaml` flow that uses the first PIN before Playground starts its timer. Not yet rerun on GitHub.
